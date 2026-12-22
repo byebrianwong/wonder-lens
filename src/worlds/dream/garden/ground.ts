@@ -139,12 +139,14 @@ export function nightGround(o: { roads: ExclusionMask; grass: ExclusionMask; lan
           gWet *= w;
           diffuseColor.rgb *= 1.0 - 0.55 * gWet;
           // the slope of the relief along world x and z, for the light: read a little way off in each direction
+          // (these reads are half of what the ground costs, so only where they count for something)
           const float E = 0.006;
-          vec2 dx = vec2(E, 0.0), dz = vec2(0.0, E);
-          vec2 sD = vec2(texture2D(uDirt, (p + dx) * 0.42).a - dA.a, texture2D(uDirt, (p + dz) * 0.42).a - dA.a) / E;
-          vec2 sT = vec2(texture2D(uThatch, (p + dx) * 0.62).a - tA.a, texture2D(uThatch, (p + dz) * 0.62).a - tA.a) / E;
-          gSlope = mix(sT * 0.009, sD * 0.075, w);
+          vec2 dirtX = (p + vec2(E, 0.0)) * 0.42, dirtZ = (p + vec2(0.0, E)) * 0.42, thatchX = (p + vec2(E, 0.0)) * 0.62, thatchZ = (p + vec2(0.0, E)) * 0.62;
           gReliefK = (1.0 - smoothstep(14.0, 50.0, eye)) * (1.0 - smoothstep(0.3, 0.75, gWet));
+          if (gReliefK > 0.0) {
+            if (w > 0.0) gSlope += vec2(texture2D(uDirt, dirtX).a - dA.a, texture2D(uDirt, dirtZ).a - dA.a) / E * 0.075 * w;
+            if (w < 1.0) gSlope += vec2(texture2D(uThatch, thatchX).a - tA.a, texture2D(uThatch, thatchZ).a - tA.a) / E * 0.009 * (1.0 - w);
+          }
         }`)
       .replace('#include <roughnessmap_fragment>', /* glsl */ `#include <roughnessmap_fragment>
         roughnessFactor = mix(roughnessFactor, 0.3, smoothstep(0.25, 0.8, gWet));`)
@@ -169,6 +171,6 @@ export function nightGround(o: { roads: ExclusionMask; grass: ExclusionMask; lan
         }
         #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => 'garden-ground-v2';
+  m.customProgramCacheKey = () => 'garden-ground-v3';
   return m;
 }
