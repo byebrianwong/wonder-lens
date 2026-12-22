@@ -420,7 +420,8 @@ export class Game {
   private loop(now: number) {
     if (!this.running) return;
     this.raf = requestAnimationFrame((t) => this.loop(t));
-    const rawDt = (now - this.last) / 1000;
+    // the first frame's timestamp can be earlier than `last`; time running backwards would push the opening fade past black
+    const rawDt = Math.max(0, now - this.last) / 1000;
     this.last = now;
     const dt = Math.min(rawDt, 0.05);
     if (rawDt > 0) this.fps = this.fps * 0.95 + (1 / rawDt) * 0.05;
