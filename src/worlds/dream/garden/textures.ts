@@ -102,22 +102,45 @@ export function komaTexture() {
 /** The full moon: pale gold with soft grey seas, edged so it reads as a ball. */
 export function moonTexture() {
   return once('moon', () => {
-    const S = 256;
+    const S = 512;
     const p = new Painter(S, S, 405);
     const g = p.g;
-    g.clearRect(0, 0, S, S);
-    const R = S * 0.46;
-    g.save(); g.beginPath(); g.arc(S / 2, S / 2, R, 0, TAU); g.clip();
-    const gr = g.createRadialGradient(S * 0.46, S * 0.44, 4, S / 2, S / 2, R);
-    gr.addColorStop(0, '#fffbe8'); gr.addColorStop(0.75, '#f6efd2'); gr.addColorStop(1, '#e2d6b0');
-    g.fillStyle = gr; g.fillRect(0, 0, S, S);
-    const rng = new Rng(77);
-    for (let i = 0; i < 14; i++) {
-      g.fillStyle = `rgba(150,150,160,${rng.range(0.08, 0.2)})`;
-      g.beginPath(); g.ellipse(S / 2 + rng.range(-R, R) * 0.7, S / 2 + rng.range(-R, R) * 0.7, rng.range(10, 40), rng.range(8, 30), rng.range(0, 3), 0, TAU); g.fill();
+    const R = S * 0.46, rng = new Rng(77);
+    // the seas: a few big soft patches that merge, with ragged shores
+    const seas = Array.from({ length: 11 }, () => { const a = rng.range(0, TAU), d = Math.sqrt(rng.next()) * 0.66; return { x: Math.cos(a) * d - 0.12, y: Math.sin(a) * d - 0.12, r: rng.range(0.14, 0.34) }; });
+    const craters = Array.from({ length: 240 }, () => { const a = rng.range(0, TAU), d = Math.sqrt(rng.next()) * 0.97; return { x: Math.cos(a) * d, y: Math.sin(a) * d, r: 0.008 + 0.05 * Math.pow(rng.next(), 5), k: rng.range(0.4, 1) }; });
+    // two young craters throw bright rays
+    const rays = [{ x: -0.12, y: 0.7, r: 0.05, n: 13 }, { x: -0.5, y: -0.08, r: 0.032, n: 9 }];
+    // each crater a bright rim round a hollow, lit from one side; drawn only over the pixels it covers
+    const pits = new Float32Array(S * S);
+    for (const q of craters) {
+      const at = (w: number) => Math.min(S - 1, Math.max(0, Math.floor(w * R + S / 2)));
+      for (let y = at(q.y - q.r * 1.35); y <= at(q.y + q.r * 1.35); y++) for (let x = at(q.x - q.r * 1.35); x <= at(q.x + q.r * 1.35); x++) {
+        const dx = (x + 0.5 - S / 2) / R - q.x, dy = (y + 0.5 - S / 2) / R - q.y, d = Math.hypot(dx, dy) / q.r;
+        if (d < 1.35) pits[y * S + x] += q.k * (0.16 * Math.exp(-Math.pow((d - 0.95) / 0.16, 2)) - 0.1 * Math.max(0, 1 - d) + 0.07 * (dx + dy) / q.r * Math.max(0, 1 - d));
+      }
     }
-    for (let i = 0; i < 30; i++) { g.fillStyle = 'rgba(120,120,130,0.12)'; g.beginPath(); g.arc(S / 2 + rng.range(-R, R) * 0.85, S / 2 + rng.range(-R, R) * 0.85, rng.range(2, 6), 0, TAU); g.fill(); }
-    g.restore();
+    const img = g.createImageData(S, S);
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const u = (x + 0.5 - S / 2) / R, v = (y + 0.5 - S / 2) / R, rr = Math.hypot(u, v), i = (y * S + x) * 4;
+      if (rr > 1.004) continue;
+      // wrap the detail round the ball
+      const f = rr > 0.001 ? Math.asin(Math.min(1, rr)) / rr : 1, bu = u * f, bv = v * f;
+      const n = fbm(bu * 3.2 + 9, bv * 3.2 + 4, 5), fine = fbm(bu * 14 + 2, bv * 14 + 31, 4);
+      let sea = 0;
+      for (const s of seas) sea = Math.max(sea, 1 - Math.hypot(u - s.x, v - s.y) / s.r + (n - 0.5) * 1.5);
+      sea = Math.min(1, Math.max(0, sea * 2.4));
+      let c = 1.02 - 0.34 * sea * (0.75 + 0.5 * n) + (fine - 0.5) * 0.22 + pits[y * S + x];
+      for (const q of rays) {
+        const dx = u - q.x, dy = v - q.y, d = Math.hypot(dx, dy), a = Math.atan2(dy, dx);
+        c += Math.pow(Math.max(0, Math.cos(a * q.n + Math.sin(a * 3) * 2)), 6) * 0.16 * Math.exp(-d * 3.2) * (0.5 + fine) + 0.22 * Math.exp(-Math.pow(d / q.r, 2));
+      }
+      // a full moon hardly darkens towards its edge
+      c *= 0.82 + 0.18 * Math.sqrt(Math.max(0, 1 - rr * rr));
+      const e = Math.min(1, Math.max(0, (1.002 - rr) * R * 0.7));
+      img.data[i] = Math.min(255, 247 * c); img.data[i + 1] = Math.min(255, 240 * c); img.data[i + 2] = Math.min(255, (220 + 14 * sea) * c); img.data[i + 3] = 255 * e;
+    }
+    g.putImageData(img, 0, 0);
     const t = p.texture({ wrap: false });
     return t;
   });
@@ -290,27 +313,43 @@ export function softEdgeTexture() {
  */
 export function camphorBark() {
   return once('camphorBark', () => {
-    const S = 256;
-    const p = new Painter(S, S, 413).fill('#5e3c24');
+    const S = 1024;
+    const p = new Painter(S, S, 413).fill('#54361f');
     const g = p.g, rng = p.rng;
-    p.dabs({ n: 40, colors: ['#6e4a2c', '#53341f', '#7a5232'], r: [14, 40], alpha: [0.2, 0.4], squash: 2.5 });
-    // ridges: warm and lighter, braiding as they run along the branch
-    for (let i = 0; i < 18; i++) {
-      const x0 = rng.range(0, S), w = rng.range(7, 15);
-      g.fillStyle = rng.pick(['#8a5e3a', '#7c5434', '#94683e', '#6f4a2c']);
-      for (const dx of [0, S, -S]) {
-        g.beginPath();
-        for (let y = 0; y <= S; y += 16) g.lineTo(dx + x0 + Math.sin(y * 0.031 + i * 1.3) * 7 - w / 2, y);
-        for (let y = S; y >= 0; y -= 16) g.lineTo(dx + x0 + Math.sin(y * 0.031 + i * 1.3) * 7 + w / 2, y);
-        g.fill();
+    p.dabs({ n: 90, colors: ['#66442a', '#4a2e1b', '#6e4a2e'], r: [50, 150], alpha: [0.2, 0.4], squash: 2.5 });
+    // tall plates that braid as they run along the branch, each lighter in its middle and split by cracks
+    const col = (c: number[], k: number, a = 1) => `rgba(${c.map((v) => Math.round(Math.min(255, v * k))).join(',')},${a})`;
+    for (let i = 0; i < 520; i++) {
+      const x0 = rng.range(0, S), y0 = rng.range(0, S), len = rng.range(60, 210), w = rng.range(13, 30), ph = Math.round(x0 / 60) * 1.3;
+      const base = rng.pick([[138, 96, 60], [124, 84, 52], [150, 106, 66], [108, 74, 46], [128, 100, 72]]), k = rng.range(0.8, 1.12);
+      for (const ox of [0, S, -S]) for (const oy of [0, S, -S]) {
+        if (x0 + ox < -60 || x0 + ox > S + 60 || y0 + oy < -20 || y0 + oy - len > S + 20) continue;
+        for (const [shrink, tone] of [[1, 0.5], [0.8, 0.82], [0.5, 1.1]] as const) {
+          g.fillStyle = col(base, k * tone, 0.85);
+          g.beginPath();
+          const n = 8;
+          const at = (t: number, s: number): [number, number] => {
+            const y = y0 - len * t, half = w * 0.5 * shrink * Math.pow(Math.sin(Math.PI * (0.06 + 0.88 * t)), 0.5);
+            // the sway repeats every tile, so the plates line up across its edge
+            return [x0 + ox + Math.sin((y / S) * Math.PI * 4 + ph) * 16 + s * half + Math.sin(t * 21 + i) * 1.8, y + oy];
+          };
+          for (let q = 0; q <= n; q++) g.lineTo(...at(q / n, -1));
+          for (let q = n; q >= 0; q--) g.lineTo(...at(q / n, 1));
+          g.fill();
+        }
       }
     }
-    // a warm highlight along each ridge, deep furrows between
-    p.lines({ n: 26, colors: ['#2a160c', '#341c10'], alpha: [0.45, 0.7], width: [2, 4.5], vertical: true, wobble: 6 });
-    p.lines({ n: 18, colors: ['#b08050', '#a07448'], alpha: [0.18, 0.32], width: [1, 2], vertical: true, wobble: 5 });
+    p.lines({ n: 46, colors: ['#1c0e07', '#24140b'], alpha: [0.4, 0.7], width: [3, 7], vertical: true, wobble: 16 });
+    // short cracks across the plates
+    for (let i = 0; i < 420; i++) {
+      const x = rng.range(0, S), y = rng.range(0, S), l = rng.range(8, 22);
+      g.strokeStyle = `rgba(26,14,7,${rng.range(0.4, 0.75)})`; g.lineWidth = rng.range(1.2, 2.6);
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x + l * 0.5, y + rng.range(-4, 4)); g.lineTo(x + l, y + rng.range(-5, 5)); g.stroke();
+    }
+    p.lines({ n: 40, colors: ['#c09060', '#a87c4e'], alpha: [0.12, 0.26], width: [1.2, 3], vertical: true, wobble: 14 });
     // moss in soft patches, lichen in small pale spots
-    p.dabs({ n: 34, colors: ['#4f7a2c', '#5f8a34', '#6a9a3a'], r: [4, 12], alpha: [0.35, 0.6], squash: 2 });
-    p.dabs({ n: 70, colors: ['#a8b48c', '#bcc4a0', '#94a882'], r: [1.5, 4.5], alpha: [0.45, 0.75] });
+    p.dabs({ n: 260, colors: ['#4f7a2c', '#5f8a34', '#6a9a3a', '#3f6424'], r: [6, 30], alpha: [0.14, 0.4], squash: 2 });
+    p.dabs({ n: 420, colors: ['#a8b48c', '#bcc4a0', '#94a882'], r: [2, 9], alpha: [0.25, 0.6] });
     return p.texture({ repeat: [1, 1] });
   });
 }

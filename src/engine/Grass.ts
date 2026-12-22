@@ -26,6 +26,12 @@ export interface GrassOptions {
   bladeWidth?: number;
   /** wind direction (xz) times strength */
   wind?: [number, number];
+  /**
+   * A denser, finer field for a scene seen from inside the grass: thin curved blades that lean together in clumps,
+   * light coming through them, a sheen where they bend, and dark roots. Use with a small `tile` (12 to 16) and
+   * `bladesPerM2` of 50 or more. Blades get wider and sparser with distance, so the field keeps its cover.
+   */
+  lush?: boolean;
 }
 
 const GRASS_COMMON = /* glsl */ `
@@ -34,6 +40,11 @@ uniform sampler2D uColorMap; uniform sampler2D uParamMap; uniform vec4 uMapInfo;
 uniform float uTime; uniform vec2 uWind; uniform float uTile; uniform float uCount;
 uniform vec4 uBlade; uniform vec2 uLod;
 varying float vGrassTip;
+#ifdef BLADE_LIST
+  attribute uint bladeId; // (see GrassField.still)
+#else
+  #define bladeId uint(gl_InstanceID)
+#endif
 uint gHash(uint x) { x ^= x >> 16; x *= 0x7feb352du; x ^= x >> 15; x *= 0x846ca68bu; x ^= x >> 16; return x; }
 float gRand(inout uint s) { s = gHash(s); return float(s & 0x00ffffffu) / 16777216.0; }
 float gHashF(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -57,8 +68,8 @@ const GRASS_VERTEX = /* glsl */ `
   // ---- one grass blade, placed from the instance id ----
   vec3 tileOrigin = modelMatrix[3].xyz;
   ivec2 tileIx = ivec2(floor(tileOrigin.xz / uTile + 0.5));
-  uint gs = gHash(uint(gl_InstanceID) ^ gHash(uint(tileIx.x + 65536) * 73856093u ^ uint(tileIx.y + 65536) * 19349663u));
-  float gRank = float(gl_InstanceID) / uCount;
+  uint gs = gHash(bladeId ^ gHash(uint(tileIx.x + 65536) * 73856093u ^ uint(tileIx.y + 65536) * 19349663u));
+  float gRank = float(bladeId) / uCount;
   vec2 gRoot = tileOrigin.xz + vec2(gRand(gs), gRand(gs)) * uTile;
   vec2 gUv = (gRoot - uMapInfo.xy) * uMapInfo.zw;
   vec4 gCol = texture(uColorMap, gUv);
@@ -100,6 +111,83 @@ const GRASS_VERTEX = /* glsl */ `
   vGrassTip = gT;
 `;
 
+/** The lush field's blade (see `GrassOptions.lush`). Same inputs and outputs as GRASS_VERTEX. */
+const GRASS_VERTEX_LUSH = /* glsl */ `
+  vec3 tileOrigin = modelMatrix[3].xyz;
+  ivec2 tileIx = ivec2(floor(tileOrigin.xz / uTile + 0.5));
+  uint gs = gHash(bladeId ^ gHash(uint(tileIx.x + 65536) * 73856093u ^ uint(tileIx.y + 65536) * 19349663u));
+  float gRank = float(bladeId) / uCount;
+  vec2 gRoot = tileOrigin.xz + vec2(gRand(gs), gRand(gs)) * uTile;
+  // the clump this blade belongs to: the nearest of a jittered grid of points
+  vec2 gCell = gRoot / 0.62; vec2 gBase = floor(gCell);
+  vec2 gMid = gRoot, gId = gBase; float gBest = 9.0;
+  for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+    vec2 c = gBase + vec2(float(i), float(j));
+    vec2 q = c + 0.15 + 0.7 * vec2(gHashF(c), gHashF(c + 37.7));
+    float d2 = dot(q - gCell, q - gCell);
+    if (d2 < gBest) { gBest = d2; gMid = q * 0.62; gId = c; }
+  }
+  float gC1 = gHashF(gId + 3.1), gC2 = gHashF(gId + 9.7), gC3 = gHashF(gId + 21.3);
+  gRoot = mix(gRoot, gMid, 0.28 * gC3);
+  vec2 gUv = (gRoot - uMapInfo.xy) * uMapInfo.zw;
+  vec4 gCol = texture(uColorMap, gUv);
+  vec4 gPar = texture(uParamMap, gUv);
+  float gDist = distance(gRoot, cameraPosition.xz);
+  float gKeep = gCol.a * mix(1.0, uLod.y, smoothstep(uLod.x, uBlade.w * 0.6, gDist));
+  float gAlive = 1.0 - smoothstep(gKeep - 0.05, gKeep, gRank);
+  gAlive *= 1.0 - smoothstep(uBlade.w * 0.8, uBlade.w, gDist);
+  float gPatch = gNoise(gRoot * 0.09 + 3.7);
+  float gH = mix(uBlade.x, uBlade.y, gRand(gs)) * gPar.r * 2.0 * gAlive * mix(0.55, 1.2, gC1) * mix(0.75, 1.2, gPatch) * mix(0.35, 1.0, smoothstep(0.0, 0.6, gCol.a));
+  // blades of a clump lean the same way, more or less
+  float gAng = gC2 * 6.2831853 + (gRand(gs) - 0.5) * 3.4;
+  vec2 gSide = vec2(cos(gAng), sin(gAng));
+  vec2 gFace = vec2(-gSide.y, gSide.x);
+  vec2 gWindDir = uWind / max(length(uWind), 1e-4);
+  vec2 gWp = gRoot * 0.045 - gWindDir * uTime * 0.17;
+  float gGust = smoothstep(0.32, 0.85, gNoise(gWp) * 0.7 + gNoise(gWp * 2.7 + 7.1) * 0.3);
+  float gSway = sin(uTime * 2.1 + gRoot.x * 0.7 + gRoot.y * 0.5 + gRand(gs) * 6.28) * 0.07;
+  vec2 gBend = gFace * (0.12 + gRand(gs) * 0.75) + uWind * (0.2 + gGust * 1.0) + gWindDir * gSway;
+  float gT = position.y;
+  // never thinner than about a pixel, so far blades neither shimmer nor vanish
+  float gW = uBlade.z * mix(0.7, 1.35, gRand(gs)) * (1.0 + gDist * 0.085);
+  gW *= smoothstep(0.0, 0.03, gH); // (a blade thinned out to no height is a point, which draws nothing, and not a sliver)
+  float gBL = min(dot(gBend, gBend), 1.0);
+  vec3 gLocal;
+  gLocal.xz = gSide * position.x * gW * (1.0 - gT * gT * 0.96) + gBend * gH * gT * gT * 0.9;
+  gLocal.y = gH * gT * (1.0 - 0.38 * gBL * gT);
+  vec3 bladeLocal = vec3(gRoot.x, gGround(gRoot) - 0.03, gRoot.y) + gLocal - tileOrigin;
+  // rounded across its width, facing up its curve; far off it settles towards the field's own upward normal
+  vec3 gN = normalize(vec3(gFace.x, 0.55 + gT * 0.6, gFace.y) + vec3(gSide.x, 0.0, gSide.y) * position.x * 1.5 + vec3(gBend.x, 0.0, gBend.y) * gT);
+  vec3 bladeNormal = normalize(mix(gN, vec3(0.0, 1.0, 0.0), mix(0.45, 0.9, smoothstep(8.0, 42.0, gDist))));
+  float gV = mix(0.78, 1.16, gRand(gs)) * mix(0.8, 1.12, gPatch) * mix(0.86, 1.1, gC3);
+  vec3 gHue = mix(vec3(0.86, 1.0, 1.1), vec3(1.16, 1.03, 0.78), gC1 * 0.6 + gRand(gs) * 0.4);
+  // now and then a dry, straw-coloured blade
+  vec3 gBody = mix(gCol.rgb, vec3(dot(gCol.rgb, vec3(0.7))) * vec3(1.5, 1.25, 0.7), step(0.93, gRand(gs)) * 0.7);
+  float gRootK = mix(smoothstep(0.0, 0.85, gT), 1.0, 0.35 * smoothstep(20.0, 60.0, gDist));
+  vColor = vec4(gBody * mix(0.16, 1.15, gRootK) * gV * gHue * (1.0 + gGust * gT * 0.3), 1.0);
+  vGrassTip = gT;
+`;
+
+/** The lush field's lighting: light through the blades, and a sheen along the bend, both inside the light's shadow. */
+const GRASS_LIGHT_LUSH = /* glsl */ `
+  #include <lights_lambert_pars_fragment>
+  void RE_Direct_Grass(const in IncidentLight directLight, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in LambertMaterial material, inout ReflectedLight reflectedLight) {
+    float nl = dot(geometryNormal, directLight.direction);
+    vec3 albedo = BRDF_Lambert(material.diffuseColor);
+    reflectedLight.directDiffuse += directLight.color * albedo * clamp((nl + 0.25) / 1.25, 0.0, 1.0);
+    // Multisampling lights a pixel by its middle even if a thin blade covers only its edge. There the height along the
+    // blade runs on past the blade's ends, and squared it made single pixels glow like lamps
+    float tip = clamp(vGrassTip, 0.0, 1.0);
+    float through = pow(clamp(dot(-geometryViewDir, directLight.direction), 0.0, 1.0), 4.0) * tip * tip;
+    reflectedLight.directDiffuse += directLight.color * albedo * vec3(1.15, 1.25, 0.6) * through * 1.7;
+    vec3 h = normalize(directLight.direction + geometryViewDir);
+    float sheen = pow(clamp(dot(geometryNormal, h), 0.0, 1.0), 22.0) * (0.25 + 0.75 * pow(1.0 - clamp(dot(geometryViewDir, h), 0.0, 1.0), 2.0));
+    reflectedLight.directDiffuse += directLight.color * sheen * tip * 0.05;
+  }
+  #undef RE_Direct
+  #define RE_Direct RE_Direct_Grass
+`;
+
 /**
  * Dense wind-blown grass drawn around the camera.
  * Blades are generated on the GPU from the instance id inside a grid of tiles that follows the camera,
@@ -121,7 +209,9 @@ export class GrassField {
   private textures: THREE.Texture[] = [];
 
   constructor(opts: GrassOptions) {
-    this.o = { res: 1, tile: 16, radius: 100, bladesPerM2: 28, bladeHeight: [0.45, 1.0], bladeWidth: 0.1, wind: [0.35, -0.12], ...opts };
+    // (only the lush field: in the other one, blades with no height still leave a stray pixel here and there)
+    if (opts.lush) this.group.userData.still = (camera: THREE.Camera) => this.still(camera);
+    this.o = { res: 1, tile: 16, radius: 100, bladesPerM2: 28, bladeHeight: [0.45, 1.0], bladeWidth: 0.1, wind: [0.35, -0.12], lush: false, ...opts };
     const o = this.o;
     const res = o.res;
     const W = Math.ceil((o.xMax - o.xMin) / res), H = Math.ceil((o.zMax - o.zMin) / res);
@@ -185,28 +275,29 @@ export class GrassField {
       uMapInfo: { value: new THREE.Vector4(o.xMin, o.zMin, 1 / (W * res), 1 / (H * res)) },
       uTime: { value: 0 }, uWind: { value: new THREE.Vector2(o.wind[0], o.wind[1]) }, uTile: { value: T }, uCount: { value: this.maxCount },
       uBlade: { value: new THREE.Vector4(o.bladeHeight[0], o.bladeHeight[1], o.bladeWidth, o.radius) },
-      uLod: { value: new THREE.Vector2(16, 0.1) },
+      uLod: { value: o.lush ? new THREE.Vector2(7, 0.085) : new THREE.Vector2(16, 0.1) },
     };
     const material = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
     material.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, this.uniforms);
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', `#include <common>\n${GRASS_COMMON}`)
-        .replace('#include <color_vertex>', GRASS_VERTEX)
+        .replace('#include <color_vertex>', o.lush ? GRASS_VERTEX_LUSH : GRASS_VERTEX)
         .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = bladeNormal;')
         .replace('#include <begin_vertex>', 'vec3 transformed = bladeLocal;');
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', '#include <common>\nvarying float vGrassTip;')
         // both faces use the same (mostly upward) normal so the field shades like one soft surface
         .replace('#include <normal_fragment_begin>', 'float faceDirection = 1.0; vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;')
-        .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+        .replace('#include <lights_lambert_pars_fragment>', o.lush ? GRASS_LIGHT_LUSH : '#include <lights_lambert_pars_fragment>')
+        .replace('#include <lights_fragment_end>', o.lush ? '#include <lights_fragment_end>' : `#include <lights_fragment_end>
           #if NUM_DIR_LIGHTS > 0
             // sunlight glowing through the blades when looking towards the sun
             float gBack = pow(clamp(dot(normalize(-vViewPosition), directionalLights[0].direction), 0.0, 1.0), 3.0);
             reflectedLight.directDiffuse += directionalLights[0].color * diffuseColor.rgb * gBack * vGrassTip * vGrassTip * 0.35;
           #endif`);
     };
-    material.customProgramCacheKey = () => 'grass-v1';
+    material.customProgramCacheKey = () => (o.lush ? 'grass-lush-v2' : 'grass-v1');
     this.material = material;
 
     // one blade: a tapered strip with a few segments and a pointed tip; distant tiles use a two-segment blade
@@ -224,7 +315,7 @@ export class GrassField {
         index: new THREE.Uint16BufferAttribute(idx, 1),
       };
     };
-    const lods = [blade(4), blade(2)];
+    const lods = [blade(o.lush ? 5 : 4), blade(2)];
 
     this.reach = Math.ceil(o.radius / T);
     const n = this.reach * 2 + 1;
@@ -267,7 +358,7 @@ export class GrassField {
         const dx = Math.max(x0 - camera.position.x, 0, camera.position.x - (x0 + T));
         const dz = Math.max(z0 - camera.position.z, 0, camera.position.z - (z0 + T));
         const d = Math.hypot(dx, dz);
-        const near = d < 26 ? 0 : 1;
+        const near = d < (o.lush ? 13 : 26) ? 0 : 1;
         this.tiles[k + 1 - near].visible = false;
         const m = this.tiles[k + near], g = this.geos[k + near];
         if (cov <= 0 || d > o.radius) { m.visible = false; continue; }
@@ -278,6 +369,43 @@ export class GrassField {
         m.visible = true;
       }
     }
+  }
+
+  /**
+   * For one still picture: draw only the blades that can be in it. A tile is drawn as a whole, so more than half of
+   * the blades the shader works out are out of view, or are thinned out at their distance. Call it after `update`,
+   * which must not run again.
+   */
+  still(camera: THREE.Camera) {
+    const o = this.o, T = o.tile, u = this.uniforms;
+    const view = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    const { data, width: W, height: H } = u.uColorMap.value.image as { data: Uint8Array; width: number; height: number };
+    const lod = u.uLod.value as THREE.Vector2, eye = camera.position;
+    const ball = new THREE.Sphere(new THREE.Vector3(), 1 + o.bladeHeight[1] * 3); // (as far as the tallest blade can stand or lean out)
+    // the shader's own random numbers, for the two that place a blade in its tile
+    const hash = (x: number) => { x ^= x >>> 16; x = Math.imul(x, 0x7feb352d); x ^= x >>> 15; x = Math.imul(x, 0x846ca68b); return x ^ (x >>> 16); };
+    const part = (x: number) => ((x & 0xffffff) / 16777216) * T;
+    this.material.defines = { BLADE_LIST: '' };
+    this.tiles.forEach((m, k) => {
+      const g = this.geos[k], ids: number[] = [];
+      if (!m.visible) return;
+      const tile = hash(Math.imul(Math.round(m.position.x / T) + 65536, 73856093) ^ Math.imul(Math.round(m.position.z / T) + 65536, 19349663));
+      for (let i = 0; i < g.instanceCount; i++) {
+        const a = hash(hash(i ^ tile)), x = m.position.x + part(a), z = m.position.z + part(hash(a));
+        const d = Math.max(0, Math.hypot(x - eye.x, z - eye.z) - 0.5); // (a clump draws its blades in a little)
+        if (d > o.radius) continue;
+        // the densest of the map's texels it may read (past the map's edge, those at the edge)
+        const c = THREE.MathUtils.clamp(Math.floor((x - o.xMin) / o.res), 0, W - 1), r = THREE.MathUtils.clamp(Math.floor((z - o.zMin) / o.res), 0, H - 1);
+        let most = 0;
+        for (let q = Math.max(0, r - 1); q <= Math.min(H - 1, r + 1); q++) for (let p = Math.max(0, c - 1); p <= Math.min(W - 1, c + 1); p++) most = Math.max(most, data[(q * W + p) * 4 + 3]);
+        if (i / this.maxCount > (most / 255) * (1 + (lod.y - 1) * THREE.MathUtils.smoothstep(d, lod.x, o.radius * 0.6))) continue;
+        ball.center.set(x, o.heights.sample(x, z), z);
+        if (view.intersectsSphere(ball)) ids.push(i);
+      }
+      g.setAttribute('bladeId', new THREE.InstancedBufferAttribute(new Uint32Array(ids), 1));
+      g.instanceCount = ids.length;
+      m.visible = ids.length > 0;
+    });
   }
 
   dispose() {

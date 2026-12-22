@@ -9,8 +9,7 @@ import * as THREE from 'three';
 import { Renderer } from '../engine/Renderer';
 import { Sky } from '../engine/Sky';
 import { Rng } from '../engine/math';
-import { makeLighting, type LightKey } from '../game/lighting';
-import type { LightingState } from '../game/types';
+import { emptyLightingState, makeLighting, type LightKey } from '../game/lighting';
 import { buildSeaTrain } from '../worlds/ghibli/seaTrain';
 import * as C from '../worlds/ghibli/characters';
 import { LIGHT_KEYS as ANDERSON_KEYS } from '../worlds/anderson/AndersonWorld';
@@ -158,12 +157,7 @@ scene.add(ground);
 renderer.setScene(scene, camera);
 
 const lighting = makeLighting((WORLD === 'anderson' ? ANDERSON_KEYS : WORLD === 'amelie' ? AMELIE_KEYS : GHIBLI_KEYS).map((k) => ({ ...k })));
-const L: LightingState = {
-  skyTop: new THREE.Color(), skyMid: new THREE.Color(), skyBottom: new THREE.Color(), fog: new THREE.Color(), fogDensity: 0.002,
-  sunDir: new THREE.Vector3(0, 1, 0), sunColor: new THREE.Color(), sunIntensity: 1, hemiSky: new THREE.Color(), hemiGround: new THREE.Color(),
-  hemiIntensity: 1, stars: 0, moon: 0, exposure: 1, bloom: 0.4, saturation: 1, tint: new THREE.Color(1, 1, 1),
-  sunGlow: 0.6, sunSize: 0.02, horizonHeight: 0.08, cloudShadow: 0,
-};
+const L = emptyLightingState();
 
 const params = new URLSearchParams(location.search);
 const firstEntry = Object.keys(ENTRIES)[0];

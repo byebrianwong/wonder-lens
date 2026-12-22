@@ -64,7 +64,7 @@ export function buildGiantTree(road: Road): GiantTree {
   const barkMap = camphorBark();
   const bark = barkMaterials(barkMap, uTrunk, 0x1c1008);
   const limbMat = barkMaterials(barkMap, uLimb, 0x1c1008);
-  const leaves = leafMaterials(uLeaf, 0x0c1a10);
+  const leaves = leafMaterials(uLeaf, 0x0b1613);
   const bed = new THREE.Vector3(BED.x, 0, BED.z);
 
   // the trunk system swells about the bed, so it is built relative to it
@@ -245,7 +245,7 @@ export function buildGiantTree(road: Road): GiantTree {
 
   // ---------- leaves ----------
   /** Cards for a set of clumps, each card keyed to its clump, minus any that would sit in the path. */
-  const leafMesh = (blobs: Array<Blob & { key: number }>, origin: THREE.Vector3, seed: number, density: number, cardScale: number, tint: [number, number] = [0x3f7a3a, 0x6aa04a]) => {
+  const leafMesh = (blobs: Array<Blob & { key: number }>, origin: THREE.Vector3, seed: number, density: number, cardScale: number, tint: [number, number] = [0x46663c, 0x72905a]) => {
     const parts: THREE.BufferGeometry[] = [];
     const lr = new Rng(seed);
     for (const b of blobs) {
@@ -300,8 +300,8 @@ export function buildGiantTree(road: Road): GiantTree {
   base.add(leafMesh(shellBlobs, bed, 4901, 0.085, 0.8));
   group.add(leafMesh(limbBlobs, new THREE.Vector3(), 4902, 0.12, 0.7));
   // young leaves along the trunk and limbs: a fresher green
-  base.add(leafMesh(tufts, bed, 4903, 0.4, 0.75, [0x5a9a3a, 0x8ac850]));
-  group.add(leafMesh(limbTufts, new THREE.Vector3(), 4904, 0.4, 0.7, [0x5a9a3a, 0x8ac850]));
+  base.add(leafMesh(tufts, bed, 4903, 0.4, 0.75, [0x5c8a42, 0x88b45a]));
+  group.add(leafMesh(limbTufts, new THREE.Vector3(), 4904, 0.4, 0.7, [0x5c8a42, 0x88b45a]));
 
   // ---------- the earth heaving up round the foot of the trunk ----------
   const mound = (() => {

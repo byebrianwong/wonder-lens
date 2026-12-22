@@ -24,6 +24,8 @@ export interface FluffyStyle {
   density?: number;
   /** 0..1: snow lying on the upward-facing leaf cards (default none) */
   snow?: number;
+  /** small separate leaves, each lit on its own, with light coming through them (see `foliageMaterial`) */
+  fine?: boolean;
 }
 
 export interface Blob {
@@ -111,6 +113,65 @@ export function leafClusterTexture() {
   return t;
 }
 
+let fineCache: { map: THREE.Texture; normal: THREE.Texture } | null = null;
+/**
+ * A sprig of many small leaves, for trees seen from close by: the picture (light grey, tinted like the clump
+ * above) and a matching map of which way each leaf is tipped, so every leaf catches the light on its own.
+ */
+export function fineLeafTextures() {
+  if (fineCache) return fineCache;
+  const S = 512;
+  const rng = new Rng(4343);
+  const ctx = () => { const c = document.createElement('canvas'); c.width = c.height = S; return c.getContext('2d', { willReadFrequently: true })!; };
+  const g = ctx(), gn = ctx();
+  gn.fillStyle = 'rgb(128,128,255)'; gn.fillRect(0, 0, S, S);
+  const path = (c: CanvasRenderingContext2D, len: number, wid: number) => {
+    c.beginPath(); c.moveTo(-len / 2, 0);
+    c.bezierCurveTo(-len * 0.22, -wid * 0.62, len * 0.2, -wid * 0.55, len / 2, 0);
+    c.bezierCurveTo(len * 0.2, wid * 0.55, -len * 0.22, wid * 0.62, -len / 2, 0);
+    c.closePath();
+  };
+  const leaf = (x: number, y: number, len: number, wid: number, rot: number, shade: number) => {
+    const hue = rng.range(-7, 7);
+    g.save(); g.translate(x, y); g.rotate(rot);
+    path(g, len, wid); g.fillStyle = `rgb(${shade + hue},${shade},${shade - Math.abs(hue)})`; g.fill();
+    // one half of the blade a little darker, and a pale midrib
+    g.save(); path(g, len, wid); g.clip(); g.fillStyle = 'rgba(0,0,0,0.13)'; g.fillRect(-len / 2, 0, len, wid); g.restore();
+    g.strokeStyle = 'rgba(255,255,255,0.3)'; g.lineWidth = 1.4; g.beginPath(); g.moveTo(-len / 2, 0); g.lineTo(len * 0.42, 0); g.stroke();
+    g.restore();
+    const a = rng.range(0, Math.PI * 2), k = rng.range(0.15, 0.8);
+    gn.save(); gn.translate(x, y); gn.rotate(rot); path(gn, len, wid);
+    gn.fillStyle = `rgb(${Math.round(128 + 120 * k * Math.cos(a))},${Math.round(128 - 120 * k * Math.sin(a))},220)`; gn.fill(); gn.restore();
+  };
+  // twigs first, then leaves from the back of the sprig to the front, lighter as they come forward
+  for (let pass = 0; pass < 4; pass++) {
+    const n = [150, 135, 110, 60][pass];
+    for (let i = 0; i < n; i++) {
+      const a = rng.range(0, Math.PI * 2);
+      const lobe = 0.84 + 0.16 * Math.sin(a * 5 + 1.1) * Math.sin(a * 3 + 0.4);
+      const d = Math.pow(rng.next(), 0.6) * [226, 212, 176, 130][pass] * lobe;
+      const len = rng.range(30, 48), r = Math.min(d, 250 - len / 2);
+      leaf(S / 2 + Math.cos(a) * r, S / 2 + Math.sin(a) * r, len, len * rng.range(0.42, 0.56), a + rng.range(-1.1, 1.1), Math.round([116, 158, 200, 236][pass] + rng.range(-16, 16)));
+    }
+  }
+  const toTexture = (src: Uint8ClampedArray, alpha: Uint8ClampedArray, blank: [number, number, number], srgb: boolean) => {
+    const data = new Uint8Array(S * S * 4);
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const i = (y * S + x) * 4, o = ((S - 1 - y) * S + x) * 4, a = alpha[i + 3];
+      for (let ch = 0; ch < 3; ch++) data[o + ch] = a ? src[i + ch] : blank[ch];
+      data[o + 3] = a;
+    }
+    const t = new THREE.DataTexture(data, S, S, THREE.RGBAFormat);
+    if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+    t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter;
+    t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true;
+    return t;
+  };
+  const px = g.getImageData(0, 0, S, S).data;
+  fineCache = { map: toTexture(px, px, [165, 165, 165], true), normal: toTexture(gn.getImageData(0, 0, S, S).data, px, [128, 128, 255], false) };
+  return fineCache;
+}
+
 /** Smooth-ish three-tone ramp: shadowed side stays fairly light, like painted foliage. */
 let rampCache: THREE.DataTexture | null = null;
 function foliageRamp() {
@@ -187,6 +248,35 @@ const CARD_LIGHT_PAINTED = /* glsl */ `
   #define RE_Direct RE_Direct_Painted
 `;
 
+/**
+ * Fine leaves: each leaf tips the normal its own way (`leafTilt`), the light wraps softly round the mass instead of
+ * stepping, and the sun or moon behind a leaf shines through it, warmer and greener than the light that bounces off.
+ */
+const CARD_NORMAL_FINE = /* glsl */ `
+  #include <normal_fragment_maps>
+  paintedMass = normal;
+  normal = normalize( normal + vec3( vCardOff * 0.4, 0.0 ) + vec3( ( texture2D( leafTilt, vMapUv ).xy * 2.0 - 1.0 ) * 0.75, 0.0 ) );
+`;
+const CARD_LIGHT_FINE = /* glsl */ `
+  #include <lights_toon_pars_fragment>
+  uniform sampler2D leafTilt;
+  vec3 paintedMass;
+  void RE_Direct_Fine( const in IncidentLight directLight, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in ToonMaterial material, inout ReflectedLight reflectedLight ) {
+    vec3 albedo = BRDF_Lambert( material.diffuseColor );
+    float nl = dot( geometryNormal, directLight.direction );
+    float mass = smoothstep( -0.5, 0.7, dot( paintedMass, directLight.direction ) );
+    reflectedLight.directDiffuse += directLight.color * albedo * clamp( ( nl + 0.3 ) / 1.3, 0.0, 1.0 ) * mix( 0.35, 1.1, mass );
+    float edge = smoothstep( 0.35, 0.95, 1.0 - abs( dot( paintedMass, geometryViewDir ) ) );
+    float behind = pow( max( dot( directLight.direction, -geometryViewDir ), 0.0 ), 3.0 );
+    reflectedLight.directDiffuse += directLight.color * albedo * vec3( 1.1, 1.18, 0.62 ) * behind * mix( 0.35, 1.7, edge ) * ( 0.4 + 0.6 * clamp( -nl, 0.0, 1.0 ) + 0.4 * mass );
+    // a waxy glint on the leaves that happen to face halfway between the light and the eye
+    vec3 h = normalize( directLight.direction + geometryViewDir );
+    reflectedLight.directDiffuse += directLight.color * pow( max( dot( geometryNormal, h ), 0.0 ), 26.0 ) * 0.035 * mass;
+  }
+  #undef RE_Direct
+  #define RE_Direct RE_Direct_Fine
+`;
+
 const CARD_RIM_PAINTED = /* glsl */ `
   #include <lights_fragment_end>
   reflectedLight.indirectDiffuse *= 1.0 + 0.6 * smoothstep( 0.45, 0.95, 1.0 - abs( dot( paintedMass, normalize( vViewPosition ) ) ) );
@@ -202,10 +292,11 @@ const SNOW_FRAGMENT = /* glsl */ `
 `;
 
 /** `painted` adds the clump shading and rim light (lit leaf materials only, not depth or flowers). */
-function patchCards(material: THREE.Material, key: string, snow = false, painted = false) {
+function patchCards(material: THREE.Material, key: string, snow = false, painted = false, tilt: THREE.Texture | null = null) {
   material.onBeforeCompile = (shader) => {
     const vary = painted ? '\nvarying vec2 vCardOff;' : '';
     if (painted) shader.uniforms.foliageTime = foliageTime;
+    if (tilt) shader.uniforms.leafTilt = { value: tilt };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\nattribute vec2 cardCorner;${vary}${painted ? '\nuniform float foliageTime;' : ''}${snow ? '\nattribute float cardSnow; varying float vSnow;' : ''}`)
       .replace('#include <project_vertex>', `#include <project_vertex>\n${CARD_VERTEX}${painted ? CARD_VERTEX_PAINTED : ''}${snow ? '\nvSnow = cardSnow;' : ''}`);
@@ -216,8 +307,8 @@ function patchCards(material: THREE.Material, key: string, snow = false, painted
     if (snow) shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>', SNOW_FRAGMENT);
     if (painted) {
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <lights_toon_pars_fragment>', CARD_LIGHT_PAINTED)
-        .replace('#include <normal_fragment_maps>', CARD_NORMAL_PAINTED)
+        .replace('#include <lights_toon_pars_fragment>', tilt ? CARD_LIGHT_FINE : CARD_LIGHT_PAINTED)
+        .replace('#include <normal_fragment_maps>', tilt ? CARD_NORMAL_FINE : CARD_NORMAL_PAINTED)
         .replace('#include <lights_fragment_end>', CARD_RIM_PAINTED);
     }
   };
@@ -227,12 +318,14 @@ function patchCards(material: THREE.Material, key: string, snow = false, painted
 /**
  * Material for camera-facing leaf cards. With `snow`, cards carrying a `cardSnow` weight turn white.
  * Edges use alpha to coverage, so with the scene's multisampling a card's outline is smooth rather than
- * a stair of whole pixels.
+ * a stair of whole pixels. `fine` draws small separate leaves with light coming through them, instead of the
+ * painted clump.
  */
-export function foliageMaterial(snow = false) {
-  const tex = leafClusterTexture();
+export function foliageMaterial(snow = false, fine = false) {
+  const leaves = fine ? fineLeafTextures() : null;
+  const tex = leaves ? leaves.map : leafClusterTexture();
   const mat = new THREE.MeshToonMaterial({ map: tex, alphaTest: 0.5, alphaToCoverage: true, vertexColors: true, gradientMap: foliageRamp(), side: THREE.DoubleSide });
-  patchCards(mat, snow ? 'foliage-cards-snow-v2' : 'foliage-cards-v2', snow, true);
+  patchCards(mat, `foliage-cards-${snow ? 'snow-' : ''}${fine ? 'fine-v1' : 'v2'}`, snow, true, leaves?.normal ?? null);
   const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: tex, alphaTest: 0.5 });
   patchCards(depth, 'foliage-cards-depth-v1');
   return { material: mat, depth };
@@ -407,7 +500,7 @@ export function treeLayout(shape: FluffyShape, rng: Rng, size = 1) {
 export function fluffyForest(style: FluffyStyle, placements: Placement[], rng: Rng, opts: { castShadow?: boolean; variants?: number } = {}) {
   const group = new THREE.Group();
   if (!placements.length) return group;
-  const { material, depth } = foliageMaterial(!!style.snow);
+  const { material, depth } = foliageMaterial(!!style.snow, style.fine);
   const barkMat = new THREE.MeshToonMaterial({ color: style.trunk, gradientMap: foliageRamp() });
   const variants = opts.variants ?? 3;
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), s = new THREE.Vector3();

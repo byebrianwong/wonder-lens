@@ -39,6 +39,17 @@ export interface LightingState {
   horizonHeight: number;
   /** strength of drifting cloud shadows on the ground, 0..1 */
   cloudShadow: number;
+  /** contact shading, 0..1 (see engine/Atmosphere.ts; it and the three below are off at 0) */
+  ao: number;
+  /** thickness of the mist lying on the ground (about 0.004 thin, 0.02 thick) and the height it thins over */
+  mist: number;
+  mistTop: number;
+  /** how much of the scene's volumetric cloud layer is there, 0..1 */
+  cloudLayer: number;
+  /** 1 scales the film grain with the brightness, so dark pictures stay clean */
+  fineGrain: number;
+  /** extra contrast round mid grey, 0..1 */
+  contrast: number;
 }
 
 export interface WorldContext {
@@ -74,6 +85,10 @@ export interface BuiltWorld {
   groundHeight(x: number, z: number): number;
   /** water level or -Infinity */
   waterLevel: number;
+  /** Optional: how much of the mist, cloud and contact shading to show (1 = all), for a world that washes the screen out. */
+  readonly airFade?: number;
+  /** Optional: where the volumetric cloud layer lies, for lighting keys that set `cloudLayer`. */
+  cloudLayer?: import('../engine/Atmosphere').CloudLayer;
   makeProjectile(): THREE.Object3D;
   update(dt: number, ride: RideState): void;
   onItemLand(pos: THREE.Vector3): void;

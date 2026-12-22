@@ -41,6 +41,8 @@ export interface SetContext {
   lights: LightPool;
   camera: THREE.Camera;
   lowDetail: boolean;
+  /** true for a still view of one point on the ride (Storybook): what the camera cannot see need not be made */
+  still: boolean;
   /** the scene itself, for the rare thing that must live outside the set's group */
   scene: THREE.Scene;
   /** the Catbus the rider sits on: seats for passengers, where its head looks */

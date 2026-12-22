@@ -70,6 +70,8 @@ export function rideView(def: WorldDef, o: RideViewOptions): HTMLElement {
   const steps = Math.round((o.settle ?? 1) / STEP);
   for (let i = 1; i < steps; i++) step();
 
+  trimScenery(world, rig.camera);
+  trimShaders(world);
   renderer.setScene(world.scene, rig.camera);
   // The first frame compiles every shader, which takes seconds in a software renderer.
   // Draw it after the story has rendered, so it counts against the play step's time instead.
@@ -78,6 +80,88 @@ export function rideView(def: WorldDef, o: RideViewOptions): HTMLElement {
 
   holdStage(() => { disposed = true; world.dispose(); renderer.dispose(); });
   return canvas;
+}
+
+/**
+ * Leave out what this one picture cannot show: grass blades out of view, and copies in an instanced mesh (trees, plants)
+ * that are out of view and whose shadow falls out of view too. three.js draws an instanced mesh as a whole, and the
+ * shadow map holds everything round the rider, so many of the leaves drawn in a wood are behind the camera.
+ */
+function trimScenery(world: BuiltWorld, camera: THREE.PerspectiveCamera) {
+  world.scene.updateMatrixWorld();
+  camera.updateMatrixWorld();
+  const view = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+  const down = world.sun.target.getWorldPosition(new THREE.Vector3()).sub(world.sun.getWorldPosition(new THREE.Vector3())).normalize();
+  const ball = new THREE.Sphere(), at = new THREE.Matrix4(), tint = new THREE.Color();
+  // outside one side of the view, and its shadow does not head back towards that side
+  const unseen = (shadow: boolean) => view.planes.some((p) => p.distanceToPoint(ball.center) < -ball.radius && !(shadow && p.normal.dot(down) > 0));
+  world.scene.traverseVisible((o) => {
+    (o.userData.still as ((c: THREE.Camera) => void) | undefined)?.(camera);
+    const mesh = o as THREE.InstancedMesh;
+    // (one that is never culled, or has a shader of its own, may draw outside its bounds)
+    if (!mesh.isInstancedMesh || !mesh.frustumCulled || (mesh.material as THREE.ShaderMaterial).isShaderMaterial || Object.values(mesh.geometry.attributes).some((a) => (a as THREE.InstancedBufferAttribute).isInstancedBufferAttribute)) return;
+    if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
+    let n = 0;
+    for (let i = 0; i < mesh.count; i++) {
+      mesh.getMatrixAt(i, at);
+      ball.copy(mesh.geometry.boundingSphere!).applyMatrix4(at).applyMatrix4(mesh.matrixWorld);
+      ball.radius = ball.radius * 1.1 + 0.5; // (for wind, and the soft edge of a shadow)
+      if (unseen(mesh.castShadow)) continue;
+      if (n !== i) {
+        mesh.setMatrixAt(n, at);
+        if (mesh.instanceColor) { mesh.getColorAt(i, tint); mesh.setColorAt(n, tint); }
+      }
+      n++;
+    }
+    if (n === mesh.count) return;
+    mesh.count = n;
+    if (!n) mesh.visible = false;
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  });
+}
+
+/**
+ * Leave out of the shaders what this one picture has no use for. Compiling them is most of the work in a software
+ * renderer, and three.js gives every lit material the code for every light and for shadows. The game keeps all of it,
+ * because lights come on and things move into the shade later, and that must not compile a shader mid-ride.
+ */
+function trimShaders(world: BuiltWorld) {
+  // the light a lamp gives while it is off
+  world.scene.traverse((o) => { const l = o as THREE.PointLight; if (l.isPointLight && l.intensity === 0) l.visible = false; });
+
+  // shadows, on materials worn only by things that take none or stand outside the part of the world that has them
+  // (materials that would share a shader keep doing so: two shorter shaders take longer than one)
+  world.scene.updateMatrixWorld();
+  world.sun.shadow.camera.updateProjectionMatrix(); // (three.js does this only when it first draws the shadows)
+  world.sun.shadow.updateMatrices(world.sun);
+  const reach = world.sun.shadow.getFrustum();
+  const kinds = new Map<string, { shaded: boolean; materials: Set<THREE.Material> }>();
+  world.scene.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.material) return;
+    const shaded = o.receiveShadow && (!mesh.isMesh || reach.intersectsObject(o));
+    const im = o as THREE.InstancedMesh, skin = (o as THREE.SkinnedMesh).isSkinnedMesh;
+    for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+      if ((m as THREE.ShaderMaterial).isShaderMaterial) continue;
+      const s = m as THREE.MeshStandardMaterial;
+      const kind = [m.type, m.side, m.alphaTest > 0, m.alphaToCoverage, m.vertexColors, s.fog, s.flatShading, !!s.map, !!s.alphaMap, !!s.normalMap, !!s.emissiveMap, im.isInstancedMesh, !!im.instanceColor, skin, m.customProgramCacheKey()].join();
+      const k = kinds.get(kind) ?? { shaded: false, materials: new Set() };
+      k.shaded ||= shaded; k.materials.add(m);
+      kinds.set(kind, k);
+    }
+  });
+  const keep = new Set([...kinds.values()].filter((k) => k.shaded).flatMap((k) => [...k.materials]));
+  for (const m of new Set([...kinds.values()].flatMap((k) => [...k.materials]))) {
+    if (keep.has(m)) continue;
+    const change = m.onBeforeCompile, key = m.customProgramCacheKey();
+    m.onBeforeCompile = (shader, r) => {
+      change.call(m, shader, r);
+      shader.vertexShader = `#undef USE_SHADOWMAP\n${shader.vertexShader}`;
+      shader.fragmentShader = `#undef USE_SHADOWMAP\n${shader.fragmentShader}`;
+    };
+    m.customProgramCacheKey = () => `${key}|no shadows`;
+  }
 }
 
 /**

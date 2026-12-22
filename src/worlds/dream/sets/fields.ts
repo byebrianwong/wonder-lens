@@ -71,8 +71,8 @@ export function buildFields(ctx: SetContext): BuiltSet {
 
   // ---------- the ground: valley, paddies, bunds, the lane ----------
   const land = buildLand(road, rng);
-  group.add(land.group, land.back);
-  land.back.visible = false;
+  group.add(land.group, land.back, land.hills);
+  land.back.visible = land.hills.visible = false;
   const H = land.heightAt;
   const occluders: THREE.Object3D[] = [];
   const glowSpots: Array<{ p: THREE.Vector3; w: number; d: number }> = [];
@@ -179,7 +179,7 @@ export function buildFields(ctx: SetContext): BuiltSet {
   group.add(forests);
   const backForests = new THREE.Group();
   backForests.userData.chunked = true;
-  land.back.add(backForests);
+  land.hills.add(backForests);
   const ROUND: FluffyStyle = { shape: 'round', trunk: 0x3a2e24, leaves: [0x2c5230, 0x355e34, 0x26482a, 0x3a6236], density: 0.6 };
   const CEDAR: FluffyStyle = { shape: 'conifer', trunk: 0x3a2a20, leaves: [0x1f3c2c, 0x274834, 0x22402e], density: 0.7 };
   const BROAD: FluffyStyle = { shape: 'broad', trunk: 0x3a2e24, leaves: [0x2a4a2e, 0x31563a, 0x284a30], density: 0.6 };
@@ -426,6 +426,7 @@ export function buildFields(ctx: SetContext): BuiltSet {
   const culler = new FogCuller();
   culler.addChildren(land.group);
   culler.addChildren(land.back, 4);
+  culler.addChildren(land.hills, 4);
   culler.addChildren(forests, 4);
   // the same shadow settings everywhere, so each material merges into one mesh (lit glass casts none)
   built.traverse((o) => {
@@ -459,6 +460,8 @@ export function buildFields(ctx: SetContext): BuiltSet {
       const wash = smoothstep(-240, -248, z) * (1 - smoothstep(-262, -276, z));
       if (wash > 0.001) fx.wash(wash * 0.92, 0x9aa8c2);
       land.back.visible = z < -253;
+      // the hills beside it stand out of the sea of cloud, and take over from the garden's valley at the tree top
+      land.hills.visible = z < -160;
 
       // ---- the water mirrors the sky; the nearest lit windows and lamps leave streaks on it ----
       const wu = land.water.uniforms;
@@ -476,6 +479,10 @@ export function buildFields(ctx: SetContext): BuiltSet {
         wu.uLamps.value[i].set(g.p.x, g.p.y, g.p.z, g.w * smoothstep(170 * 170, 50 * 50, g.d));
       }
       if (skyU && fog) for (const c of clouds) c.update(skyU, fog, moonLight?.intensity ?? 1);
+      // over the garden the sky and the sea of cloud are that scene's own; these take over inside the white wash
+      clouds[0].group.visible = clouds[2].group.visible = z < -246;
+      // (and the great tree, whose top would stand up through that sea)
+      camphor.group.visible = z < -246;
       if (fog) culler.update(camera, fog);
 
       // ---- the haze band follows the camera; it fades in below the cloud and out in the wood ----

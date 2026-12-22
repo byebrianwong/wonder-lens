@@ -41,12 +41,21 @@ function hash2(x: number, y: number) {
   let h = Math.sin(x * 127.1 + y * 311.7) * 43758.5453123;
   return h - Math.floor(h);
 }
+// The noise below asks for the same few whole-number points again and again (a painted texture has many pixels between
+// two of them), and the sine is most of its cost, so the latest value for each of 4096 slots is kept.
+const SLOTS = 4096;
+const slotX = new Float64Array(SLOTS).fill(NaN), slotY = new Float64Array(SLOTS), slotH = new Float64Array(SLOTS);
+function lattice(x: number, y: number) {
+  const i = (Math.imul(x, 73856093) ^ Math.imul(y, 19349663)) & (SLOTS - 1);
+  if (slotX[i] !== x || slotY[i] !== y) { slotX[i] = x; slotY[i] = y; slotH[i] = hash2(x, y); }
+  return slotH[i];
+}
 /** Smooth value noise in [0,1]. */
 export function noise2(x: number, y: number) {
   const xi = Math.floor(x), yi = Math.floor(y);
   const xf = x - xi, yf = y - yi;
   const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
-  const a = hash2(xi, yi), b = hash2(xi + 1, yi), c = hash2(xi, yi + 1), d = hash2(xi + 1, yi + 1);
+  const a = lattice(xi, yi), b = lattice(xi + 1, yi), c = lattice(xi, yi + 1), d = lattice(xi + 1, yi + 1);
   return lerp(lerp(a, b, u), lerp(c, d, u), v);
 }
 export function fbm(x: number, y: number, octaves = 4, lacunarity = 2, gain = 0.5) {
