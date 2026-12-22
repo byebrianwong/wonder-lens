@@ -102,7 +102,7 @@ export function komaTexture() {
 /** The full moon: pale gold with soft grey seas, edged so it reads as a ball. */
 export function moonTexture() {
   return once('moon', () => {
-    const S = 1024;
+    const S = 512;
     const p = new Painter(S, S, 405);
     const g = p.g;
     const R = S * 0.46, rng = new Rng(77);
@@ -111,6 +111,15 @@ export function moonTexture() {
     const craters = Array.from({ length: 240 }, () => { const a = rng.range(0, TAU), d = Math.sqrt(rng.next()) * 0.97; return { x: Math.cos(a) * d, y: Math.sin(a) * d, r: 0.008 + 0.05 * Math.pow(rng.next(), 5), k: rng.range(0.4, 1) }; });
     // two young craters throw bright rays
     const rays = [{ x: -0.12, y: 0.7, r: 0.05, n: 13 }, { x: -0.5, y: -0.08, r: 0.032, n: 9 }];
+    // each crater a bright rim round a hollow, lit from one side; drawn only over the pixels it covers
+    const pits = new Float32Array(S * S);
+    for (const q of craters) {
+      const at = (w: number) => Math.min(S - 1, Math.max(0, Math.floor(w * R + S / 2)));
+      for (let y = at(q.y - q.r * 1.35); y <= at(q.y + q.r * 1.35); y++) for (let x = at(q.x - q.r * 1.35); x <= at(q.x + q.r * 1.35); x++) {
+        const dx = (x + 0.5 - S / 2) / R - q.x, dy = (y + 0.5 - S / 2) / R - q.y, d = Math.hypot(dx, dy) / q.r;
+        if (d < 1.35) pits[y * S + x] += q.k * (0.16 * Math.exp(-Math.pow((d - 0.95) / 0.16, 2)) - 0.1 * Math.max(0, 1 - d) + 0.07 * (dx + dy) / q.r * Math.max(0, 1 - d));
+      }
+    }
     const img = g.createImageData(S, S);
     for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
       const u = (x + 0.5 - S / 2) / R, v = (y + 0.5 - S / 2) / R, rr = Math.hypot(u, v), i = (y * S + x) * 4;
@@ -121,13 +130,7 @@ export function moonTexture() {
       let sea = 0;
       for (const s of seas) sea = Math.max(sea, 1 - Math.hypot(u - s.x, v - s.y) / s.r + (n - 0.5) * 1.5);
       sea = Math.min(1, Math.max(0, sea * 2.4));
-      let c = 1.02 - 0.34 * sea * (0.75 + 0.5 * n) + (fine - 0.5) * 0.22;
-      for (const q of craters) {
-        const dx = u - q.x, dy = v - q.y;
-        if (Math.abs(dx) > q.r * 1.5 || Math.abs(dy) > q.r * 1.5) continue;
-        const d = Math.hypot(dx, dy) / q.r;
-        if (d < 1.35) c += q.k * (0.16 * Math.exp(-Math.pow((d - 0.95) / 0.16, 2)) - 0.1 * Math.max(0, 1 - d) + 0.07 * (dx + dy) / q.r * Math.max(0, 1 - d));
-      }
+      let c = 1.02 - 0.34 * sea * (0.75 + 0.5 * n) + (fine - 0.5) * 0.22 + pits[y * S + x];
       for (const q of rays) {
         const dx = u - q.x, dy = v - q.y, d = Math.hypot(dx, dy), a = Math.atan2(dy, dx);
         c += Math.pow(Math.max(0, Math.cos(a * q.n + Math.sin(a * 3) * 2)), 6) * 0.16 * Math.exp(-d * 3.2) * (0.5 + fine) + 0.22 * Math.exp(-Math.pow(d / q.r, 2));
