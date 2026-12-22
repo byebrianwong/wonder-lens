@@ -425,14 +425,14 @@ export function buildCastle(road: Road, plan: Plan, bins: Bins, rng: Rng, lowDet
     [6, 92, 26, 14, 9, 14], [-29, 89, -5, 13, 9, 13], [-24, 86, 18, 10, 7, 10], [2, 113, 2, 18, 10, 18], [-9, 108, 11, 12, 8, 12], [12, 109, -9, 12, 8, 12],
     [30, 88, -6, 10, 7, 10], [-6, 87, -31, 10, 7, 10],
   ].map(([x, y, z, rx, ry, rz]) => ({ c: new THREE.Vector3(CX + x, y, CZ + z), r: new THREE.Vector3(rx, ry, rz) }));
-  const leaf = foliageMaterial();
+  const leaf = foliageMaterial(false, true);
   let crown: THREE.Mesh;
   {
     const lr = new Rng(1987);
     const geo = canopyGeometry(crownBlobs, lr, { density: lowDetail ? 0.045 : 0.08, cardScale: 0.75 });
     // deep green with sunlit yellow-green on top
     const col = geo.attributes.color as THREE.BufferAttribute, pos = geo.attributes.position as THREE.BufferAttribute;
-    const dark = new THREE.Color(0x3f7a3a), light = new THREE.Color(0x8cba54), c = new THREE.Color();
+    const dark = new THREE.Color(0x50974a), light = new THREE.Color(0xade569), c = new THREE.Color();
     for (let i = 0; i < col.count; i++) {
       const k = clamp((pos.getY(i) - 84) / 32, 0, 1);
       c.copy(dark).lerp(light, k * 0.7);

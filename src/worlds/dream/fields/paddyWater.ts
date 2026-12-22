@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GLSL_SKY_PICTURE } from '../garden/nightSky';
 
 /*
  * Night water for the flooded rice fields. Each paddy is a flat pane of still water with young rice standing
@@ -33,7 +34,8 @@ export interface PaddyWater {
   };
 }
 
-export function paddyWater(): PaddyWater {
+/** `picture`: the uniforms of the sky whose clouds the water mirrors (left out: only stars). */
+export function paddyWater(picture?: Record<string, THREE.IUniform>): PaddyWater {
   const uniforms: PaddyWater['uniforms'] = {
     uTime: { value: 0 },
     uSkyTop: { value: new THREE.Color(0x081430) },
@@ -50,7 +52,8 @@ export function paddyWater(): PaddyWater {
     uRice: { value: new THREE.Color(0x1f3a1c) },
   };
   const material = new THREE.ShaderMaterial({
-    uniforms,
+    uniforms: { ...uniforms, ...picture },
+    defines: picture ? { PICTURE: 1 } : {},
     vertexShader: /* glsl */ `
       attribute vec4 aCell;
       varying vec3 vWorld; varying float vFogDepth; varying vec4 vCell;
@@ -71,6 +74,9 @@ export function paddyWater(): PaddyWater {
       uniform vec3 uMud; uniform vec3 uRice;
       varying vec3 vWorld; varying float vFogDepth; varying vec4 vCell;
 
+      #ifdef PICTURE
+      ${GLSL_SKY_PICTURE}
+      #endif
       float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float hash3(vec3 p) { p = fract(p * 0.3183099 + vec3(0.1, 0.2, 0.3)); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
       float noise(vec2 p) {
@@ -105,6 +111,10 @@ export function paddyWater(): PaddyWater {
         float star = step(0.9935, hs) * (1.0 - smoothstep(0.02, 0.22, length(fract(R * 180.0) - 0.5)));
         star *= 0.65 + 0.35 * sin(uTime * (1.5 + hs * 3.0) + hs * 40.0);
         sky += star * uStars * smoothstep(0.03, 0.25, ry) * vec3(0.8, 0.86, 0.95);
+        #ifdef PICTURE
+          vec4 cloud = skyPicture(normalize(vec3(R.x, max(ry, 0.0), R.z)));
+          sky = sky * (1.0 - cloud.a) + cloud.rgb;
+        #endif
         // a soft sheen towards the moon (no mirror image of its disc)
         float md = clamp(dot(R, uMoonDir), 0.0, 1.0);
         sky += vec3(0.6, 0.68, 0.82) * (pow(md, 8.0) * 0.05 + pow(md, 50.0) * 0.06) * uMoonAmount;
@@ -133,6 +143,10 @@ export function paddyWater(): PaddyWater {
 
         // ---- water colour: dark mud below, the sky on top, more sky at a glancing angle ----
         float fres = 0.38 + 0.62 * pow(clamp(1.0 - dot(V, n), 0.0, 1.0), 4.0);
+        #ifdef PICTURE
+          // seen from high up: more of the sky in it, so the fields shine under the moon
+          fres = min(fres * 1.3, 1.0); sky *= 1.5;
+        #endif
         vec3 mud = uMud * (1.0 + vCell.z * 0.25);
         vec3 water = mix(mud, sky, clamp(fres * (0.94 - vCell.z * 0.05), 0.0, 1.0));
         water += vec3(0.85, 0.85, 0.8) * min(glint, 1.0);

@@ -279,7 +279,7 @@ export function cedarCrownBlobs(height: number, rng: Rng, start = 0.45) {
 
 let foliage: ReturnType<typeof foliageMaterial> | null = null;
 /** The camera-facing leaf-card material, shared by every cedar crown. */
-export function crownMaterial() { return foliage ??= foliageMaterial(); }
+export function crownMaterial() { return foliage ??= foliageMaterial(false, true); }
 
 /** A crown mesh for one hero tree (cards tinted by `color`). */
 export function heroCrown(blobs: Blob[], color: THREE.ColorRepresentation, rng: Rng, opts: { density?: number; cardScale?: number } = {}) {

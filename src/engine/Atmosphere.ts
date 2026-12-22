@@ -27,6 +27,14 @@ export interface CloudLayer {
   top: number;
   hole: { x: number; z: number; rx: number; rz: number };
   banks?: { from: number; to: number; rise: number };
+  /** distance over which it thins out beyond 200 m, so a day scene's far cloud sinks into the haze (left out: it does not) */
+  fade?: number;
+  /** how much lower (0..1 of the slab) the heaps stay between the `banks`, for a lane to ride along */
+  lane?: number;
+  /** the colour of its shade (left out: the haze's) */
+  shade?: THREE.Color;
+  /** how strongly the light shows on it (left out: 1) */
+  gain?: number;
 }
 
 const VERT = /* glsl */ `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 1.0, 1.0); }`;
@@ -107,7 +115,8 @@ const MAIN_FRAG = /* glsl */ `
     float big = textureLod(tNoise, vec3(q.xz * 0.00235, 0.31).xzy, 0.0).r;
     float n = textureLod(tNoise, q * 0.0092, 0.0).r;
     // a level floor of cloud with rounded heaps standing up out of it where the big noise is high
-    float topH = min(mix(0.3, 1.0, smoothstep(0.36, 0.66, big)) + uBanks.z * smoothstep(uBanks.x, uBanks.y, abs(p.x - uHole.x)), 1.0);
+    float side = smoothstep(uBanks.x, uBanks.y, abs(p.x - uHole.x));
+    float topH = min(mix(0.3, 1.0 - uLayer.w * (1.0 - side), smoothstep(0.36, 0.66, big)) + uBanks.z * side, 1.0);
     float shape = n * 0.62 + big * 0.38 - 0.27 - 0.5 * smoothstep(topH * 0.3, topH, h) - 0.25 * (1.0 - smoothstep(0.0, 0.14, h));
     vec2 hd = (p.xz - uHole.xy) / uHole.zw;
     shape -= 1.0 - smoothstep(0.86, 1.12, length(hd) + (n - 0.5) * 0.35);
@@ -229,7 +238,7 @@ const MAIN_FRAG = /* glsl */ `
             // light through the cloud towards the light, plus what bounces about inside it; creases get less of both
             float lit = 0.8 * exp(-shade * 0.6) + 0.26 * exp(-shade * 0.13) + 0.04;
             lit *= phase * mix(0.55, 1.0, smoothstep(0.0, 0.5, h)) * (1.35 - 0.95 * soft);
-            float a = 1.0 - exp(-den * dt * 1.0 * uCloud);
+            float a = (1.0 - exp(-den * dt * 1.0 * uCloud)) * exp(-max(t - 200.0, 0.0) * uLayer.z);
             light += trans * a * lit;
             trans *= 1.0 - a;
             if (trans < 0.04) break;
@@ -244,8 +253,9 @@ const MAIN_FRAG = /* glsl */ `
           // does at the height of the lower ones, lighter where a heap stands and darker in the hollows.
           float to = clamp((mix(uLayer.x, uLayer.y, 0.4) - ro.y) * inv, t, t1);
           cloudAt(ro + rd * to, to);
-          light += trans * phase * (0.42 + 1.1 * clamp(form, -0.22, 0.22) - 0.5 * (fold - 0.45));
-          trans = 0.0;
+          float here = exp(-max(to - 200.0, 0.0) * uLayer.z);
+          light += trans * here * phase * (0.42 + 1.1 * clamp(form, -0.22, 0.22) - 0.5 * (fold - 0.45));
+          trans *= 1.0 - here;
         }
       }
     }
@@ -352,7 +362,7 @@ export class Atmosphere {
     if (this.sun) u.uShadowMatrix.value.copy(this.sun.shadow.matrix);
     if (this.layer) {
       const L = this.layer;
-      u.uLayer.value.set(L.bottom, L.top, 0, 0); u.uHole.value.set(L.hole.x, L.hole.z, L.hole.rx, L.hole.rz);
+      u.uLayer.value.set(L.bottom, L.top, L.fade ? 1 / L.fade : 0, L.lane ?? 0); u.uHole.value.set(L.hole.x, L.hole.z, L.hole.rx, L.hole.rz);
       u.uBanks.value.set(L.banks?.from ?? 0, L.banks?.to ?? 1, L.banks?.rise ?? 0);
     }
     const prev = r.getRenderTarget();

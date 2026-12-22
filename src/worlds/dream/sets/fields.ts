@@ -70,7 +70,7 @@ export function buildFields(ctx: SetContext): BuiltSet {
   const moonDir = new THREE.Vector3(-0.25, 0.32, -0.92).normalize();
 
   // ---------- the ground: valley, paddies, bunds, the lane ----------
-  const land = buildLand(road, rng);
+  const land = buildLand(road, rng, ctx.skies.night.picture);
   group.add(land.group, land.back, land.hills);
   land.back.visible = land.hills.visible = false;
   const H = land.heightAt;
@@ -235,7 +235,7 @@ export function buildFields(ctx: SetContext): BuiltSet {
   forest(ROUND, backRound, backForests);
   forest(CEDAR, backCedar, backForests);
   forest(CEDAR, groves, forests, true);
-  forest({ ...ROUND, leaves: [0x3a6a34, 0x4a7a3c, 0x5a7a40, 0x2c5230] }, [...yardTrees, ...floorTrees], forests, true);
+  forest({ ...ROUND, leaves: [0x4a8442, 0x5d974c, 0x719751, 0x39673d], fine: true }, [...yardTrees, ...floorTrees], forests, true);
   forest(BROAD, edge, forests);
   forest(CEDAR, edgeCedar, forests);
 
@@ -252,10 +252,10 @@ export function buildFields(ctx: SetContext): BuiltSet {
   }
 
   // ---------- long grass on the verges, between the fields, in the meadow and on the bank at the end ----------
-  const gA = new THREE.Color(0x35561f), gB = new THREE.Color(0x58742a), gC = new THREE.Color();
+  const gA = new THREE.Color(0x3e6030), gB = new THREE.Color(0x66803e), gC = new THREE.Color();
   const grass = new GrassField({
-    heights: land.grid, xMin: -120, xMax: 120, zMin: -628, zMax: -300, res: 1, tile: 24,
-    radius: low ? 44 : 64, bladesPerM2: low ? 10 : 18,
+    heights: land.grid, xMin: -120, xMax: 120, zMin: -628, zMax: -300, res: 1, tile: 16,
+    ...(low ? { radius: 46, bladesPerM2: 20 } : { radius: 64, bladesPerM2: 40 }), lush: true, bladeWidth: 0.036, bladeHeight: [0.42, 0.95],
     sample: (x, z, out) => {
       // none in the water or under the banks round the fields, on the lane or in the yards
       for (const [dx, dz] of [[0, 0], [1.3, 0], [-1.3, 0], [0, 1.3], [0, -1.3]]) if (land.paddyAt(x + dx, z + dz)) return;
@@ -274,19 +274,14 @@ export function buildFields(ctx: SetContext): BuiltSet {
   });
   group.add(grass.group);
 
-  // ---------- clouds: the deck the Catbus dives through, Totoro's cloud above it, clouds round the horizon ----------
+  // ---------- clouds: the deck the Catbus dives through, and Totoro's cloud above it (the ones round the horizon are in skies.ts) ----------
   // the second placement gets a long low bank (the field alternates heaped towers and banks): the one the
   // Catbus dives through, its top meeting the path at about z -246 and its base at about z -268
   const deckPl: Placement[] = [{ x: -120, y: 38, z: -300, scale: 1.5, rot: 0.4 }, { x: 0, y: 41, z: -256, scale: 1.0, rot: Math.PI / 2 }];
-  for (let i = 0; i < 15; i++) deckPl.push({ x: rng.sign() * rng.range(36, 200), y: rng.range(34, 44), z: rng.range(-228, -334), scale: rng.range(1.0, 1.8), rot: rng.range(0, TAU) });
+  for (let i = 0; i < 6; i++) deckPl.push({ x: rng.sign() * rng.range(95, 230), y: rng.range(34, 44), z: rng.range(-228, -334), scale: rng.range(1.0, 1.8), rot: rng.range(0, TAU) });
   const PARK = new THREE.Vector3(34, 107, -156);
   const parkPl: Placement[] = [{ x: 34, y: 95, z: -156, scale: 1.8, rot: 0.3 }, { x: 40, y: 98, z: -148, scale: 1.4, rot: 1.7 }, { x: 28, y: 99, z: -162, scale: 1.3, rot: 2.6 }];
-  const farPl: Placement[] = [];
-  for (let i = 0; i < 12; i++) {
-    const a = rng.range(0.15, 0.85) * Math.PI * (rng.chance(0.5) ? 1 : -1) + Math.PI / 2, d = rng.range(320, 460);
-    farPl.push({ x: Math.cos(a) * d, y: rng.range(70, 120), z: -420 + Math.sin(a) * d * 0.6, scale: rng.range(2.2, 3.6), rot: rng.range(0, TAU) });
-  }
-  const clouds = [new CumulusField(rng, deckPl, { variants: 5 }), new CumulusField(rng, parkPl, { variants: 2 }), new CumulusField(rng, farPl, { variants: 5 })];
+  const clouds = [new CumulusField(rng, deckPl, { variants: 5, billows: 7 }), new CumulusField(rng, parkPl, { variants: 2, billows: 8 })];
   for (const c of clouds) group.add(c.group);
 
   // ---------- a band of moonlit haze in the sky just above the horizon, all the way round ----------
@@ -468,7 +463,7 @@ export function buildFields(ctx: SetContext): BuiltSet {
       wu.uTime.value = t;
       if (skyU) {
         wu.uSkyTop.value.copy(skyU.topColor.value); wu.uSkyMid.value.copy(skyU.midColor.value); wu.uHorizon.value.copy(skyU.horizonColor.value);
-        wu.uMoonDir.value.copy(moonDir); wu.uMoonAmount.value = skyU.moonAmount.value; wu.uStars.value = skyU.starAmount.value;
+        wu.uMoonDir.value.copy(moonDir); wu.uMoonAmount.value = 1; wu.uStars.value = 0.35;
       }
       if (fog) { wu.uFogColor.value.copy(fog.color); wu.uFogDensity.value = fog.density; }
       for (const g of lampOrder) g.d = g.p.distanceToSquared(camPos);
@@ -480,7 +475,7 @@ export function buildFields(ctx: SetContext): BuiltSet {
       }
       if (skyU && fog) for (const c of clouds) c.update(skyU, fog, moonLight?.intensity ?? 1);
       // over the garden the sky and the sea of cloud are that scene's own; these take over inside the white wash
-      clouds[0].group.visible = clouds[2].group.visible = z < -246;
+      clouds[0].group.visible = z < -246;
       // (and the great tree, whose top would stand up through that sea)
       camphor.group.visible = z < -246;
       if (fog) culler.update(camera, fog);

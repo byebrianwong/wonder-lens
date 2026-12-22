@@ -367,7 +367,7 @@ export function buildGarden(road: Road, plan: Plan, bins: Bins, rng: Rng, lowDet
   mask.build(0.8);
   const grass = new GrassField({
     heights: plan.grid, xMin: CX - 88, xMax: CX + 88, zMin: CZ - 88, zMax: CZ + 88, res: 1,
-    tile: 16, radius: lowDetail ? 40 : 56, bladesPerM2: lowDetail ? 12 : 24, bladeHeight: [0.5, 1.05], bladeWidth: 0.11, wind: [0.3, -0.18],
+    lush: true, tile: 14, radius: lowDetail ? 42 : 60, bladesPerM2: lowDetail ? 22 : 46, bladeHeight: [0.42, 0.95], bladeWidth: 0.036, wind: [0.3, -0.18],
     sample: (x: number, z: number, out: GrassSample) => {
       const r = radiusOf(x, z);
       if (r > RIM - 1.3 || r < KEEP1 + 1.2 || Math.abs(r - INNER) < 1.1) { out.density = 0; return; }
@@ -375,7 +375,7 @@ export function buildGarden(road: Road, plan: Plan, bins: Bins, rng: Rng, lowDet
       const d = plan.dist(x, z);
       out.density = mask.at(x, z) * (d < 3.2 ? 0.25 : 1) * (0.75 + 0.25 * f);
       out.height = (d < 4 ? 0.6 : 1.05) + smoothstep(0.55, 0.8, f) * 0.6 - (1 - smoothstep(30, 46, r)) * 0.25;
-      out.r = lerp(0.13, 0.26, smoothstep(0.55, 0.78, f2)); out.g = lerp(0.3, 0.36, f); out.b = lerp(0.05, 0.08, f);
+      out.r = lerp(0.13, 0.27, smoothstep(0.5, 0.78, f2)); out.g = lerp(0.24, 0.32, f); out.b = lerp(0.06, 0.09, f);
     },
   });
   bins.root.add(grass.group);
@@ -436,8 +436,8 @@ export function buildGarden(road: Road, plan: Plan, bins: Bins, rng: Rng, lowDet
       trees.push({ x, y: H(x, z) - 0.2, z, scale: tr.range(1.3, 2.0), rot: tr.range(0, TAU) });
       i++;
     }
-    const bushGroup = fluffyForest({ shape: 'bush', trunk: 0x4a3a2a, leaves: [0x4f7f34, 0x5f8f3a, 0x6a9a40, 0x46742e], density: 1.1 }, bushes, tr, { castShadow: true, variants: 3 });
-    const treeGroup = fluffyForest({ shape: 'round', trunk: 0x5a4632, leaves: [0x4a7f36, 0x5a8c3c, 0x6b9a44] }, trees, tr, { castShadow: true, variants: 3 });
+    const bushGroup = fluffyForest({ shape: 'bush', trunk: 0x4a3a2a, leaves: [0x66a244, 0x7ab64c, 0x88c453, 0x5b943d], density: 1.1, fine: true }, bushes, tr, { castShadow: true, variants: 3 });
+    const treeGroup = fluffyForest({ shape: 'round', trunk: 0x5a4632, leaves: [0x60a247, 0x74b24e, 0x89c458], fine: true }, trees, tr, { castShadow: true, variants: 3 });
     bins.root.add(bushGroup, treeGroup);
   }
 

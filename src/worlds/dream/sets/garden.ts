@@ -9,7 +9,6 @@ import { BED, HOUSE } from '../garden/layout';
 import { buildPlace } from '../garden/place';
 import { ERUPT, LIMB, PERCH, buildGiantTree } from '../garden/tree';
 import { buildMoon, worldLight } from '../garden/clouds';
-import { buildNightSky } from '../garden/nightSky';
 import { dancePose, flyPose, gatherPose, getCast, playPose, poseKid, type TotoroPose } from '../garden/cast';
 import { buildSootSwarm, makeSootSprite } from '../garden/soot';
 import { NoteStream, buildSprouts } from '../garden/fx';
@@ -64,8 +63,7 @@ export function buildGarden(ctx: SetContext): BuiltSet {
   own.add(tree.group);
   const light = worldLight(scene);
   const moonDir0 = new THREE.Vector3(-0.38, 0.42, -0.82).normalize();
-  const night = buildNightSky(moonDir0, { width: ctx.lowDetail || ctx.still ? 1536 : undefined, still: ctx.still });
-  own.add(night.group);
+  const night = ctx.skies.night;
   const moon = buildMoon(4.6);
   own.add(moon.group);
 

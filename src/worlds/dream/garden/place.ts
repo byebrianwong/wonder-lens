@@ -402,7 +402,7 @@ export function buildPlace(o: PlaceOpts): Place {
       if (ok(x, lz) && rng.chance(0.75)) pl.push({ x, y: height(x, lz + oz) - 0.3, z: lz + oz, scale: rng.range(1.8, 2.8), rot: rng.range(0, TAU) });
     }
     for (const [x, z] of [[124, 40], [70, 168], [-30, 168], [130, -40], [24, -230]] as const) if (ok(x, z)) pl.push({ x, y: height(x, z + oz) - 0.3, z: z + oz, scale: 3.4, rot: rng.range(0, TAU) });
-    const forest = fluffyForest({ shape: 'broad', trunk: 0x4a3a2c, leaves: night ? [0x4a6a40, 0x587648, 0x40603c, 0x66804e] : [0x4a8a38, 0x5a9a40, 0x3f7a34, 0x6aa448], fine: night }, pl, rng, { castShadow: true, variants: 2 });
+    const forest = fluffyForest({ shape: 'broad', trunk: 0x4a3a2c, leaves: night ? [0x4a6a40, 0x587648, 0x40603c, 0x66804e] : [0x62ac4c, 0x74bd55, 0x549a48, 0x84c85c], fine: true }, pl, rng, { castShadow: true, variants: 2 });
     // a faint self-light so the wood still reads as leaves under the moon
     if (night) forest.traverse((c) => { const m = c as THREE.Mesh; if (m.isMesh) (m.material as THREE.MeshToonMaterial).emissive.set(0x040a08); });
     group.add(forest);
@@ -457,15 +457,10 @@ export function buildPlace(o: PlaceOpts): Place {
   }
 
   // ---------- long grass ----------
-  // `THREE.Color` already holds linear colour, so the dawn scene's extra conversion makes its grass much darker
-  // than the colours written here; it was lit to suit. The midnight scene uses the colours as written.
-  const gcolA = new THREE.Color(night ? 0x3a5a34 : 0x3c6a1e), gcolB = new THREE.Color(night ? 0x6a7c48 : 0x6a8a2c), tmp = new THREE.Color();
-  if (!night) { gcolA.convertSRGBToLinear(); gcolB.convertSRGBToLinear(); }
+  const gcolA = new THREE.Color(night ? 0x3a5a34 : 0x4c7a30), gcolB = new THREE.Color(night ? 0x6a7c48 : 0x86a044), tmp = new THREE.Color();
   const grass = new GrassField({
     heights: grid, xMin: o.grass.x0, xMax: o.grass.x1, zMin: o.grass.z0 + oz, zMax: o.grass.z1 + oz, res: 1,
-    ...(night
-      ? { lush: true, tile: 14, radius: o.lowDetail ? 50 : 70, bladesPerM2: o.lowDetail ? 24 : 52, bladeWidth: 0.034, bladeHeight: [0.42, 0.95] as [number, number] }
-      : { tile: 24, radius: o.lowDetail ? 46 : 70, bladesPerM2: o.lowDetail ? 12 : 22 }),
+    lush: true, tile: 14, radius: o.lowDetail ? 50 : 70, bladesPerM2: o.lowDetail ? 24 : 52, bladeWidth: 0.034, bladeHeight: [0.42, 0.95],
     sample: (x, z, out) => {
       const lx = x, lz = z - oz;
       let d = grassMask.at(x, z);

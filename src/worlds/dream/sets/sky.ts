@@ -1,14 +1,12 @@
 import * as THREE from 'three';
 import { Subject } from '../../../game/Subject';
-import { CumulusField } from '../../../engine/Clouds';
 import { Puffs } from '../../../engine/Particles';
-import type { Placement } from '../../../engine/Builders';
-import { Rng, clamp, smoothstep } from '../../../engine/math';
+import { clamp, smoothstep } from '../../../engine/math';
 import { NEST } from '../layout';
 import { TOUCH_Z } from '../route/sky';
 import { FILMS, type BuiltSet, type SetContext } from '../common';
-import { SkyLight, capColor, softenCumulus } from '../sky/shared';
-import { CloudSea, findTouches, makeSeaHeight, seaClouds } from '../sky/cloudSea';
+import { SkyLight, capColor } from '../sky/shared';
+import { CloudSea, findTouches, makeSeaHeight } from '../sky/cloudSea';
 import { buildNest, rOut } from '../sky/nest';
 import { buildAirship, buildKiki } from '../sky/flyers';
 import { buildCrossing } from '../sky/crossing';
@@ -30,12 +28,11 @@ import { buildCrossing } from '../sky/crossing';
 
 /** Where this set's own scenery shows (both ends are under a full screen cover). */
 const OWN = { z0: -912, z1: -1232 };
-/** Where the Dragon's Nest shows: from the white cover at the start to the white cover on leaving the eye. */
-const RING = { z0: -916, z1: -1508 };
+/** Where the Dragon's Nest shows: from the white cover at the start to the white cover inside the wall (from the calm eye it is a picture, see skies.ts). */
+const RING = { z0: -916, z1: -1232 };
 
 export function buildSky(ctx: SetContext): BuiltSet {
   const { road, scene, fx, camera } = ctx;
-  const rng = new Rng(5150);
   const group = new THREE.Group();
   const own = new THREE.Group();
   group.add(own);
@@ -46,25 +43,6 @@ export function buildSky(ctx: SetContext): BuiltSet {
   const height = makeSeaHeight(road, touches);
   const sea = new CloudSea(height, ctx.lowDetail);
   own.add(sea.mesh);
-  const clouds = seaClouds(rng, road, height, ctx.lowDetail);
-  own.add(clouds.group);
-  // sunrise tints for the sea's clouds: peach-gold tops, rose-lilac shade, a muted lilac-grey as the storm looms
-  const warmLit = new THREE.Color(1.0, 0.84, 0.7), roseLilac = new THREE.Color(0.86, 0.72, 0.84), lilacGrey = new THREE.Color(0.6, 0.58, 0.7);
-  (clouds.material.uniforms.uLift.value as THREE.Color).copy(roseLilac);
-  clouds.material.uniforms.uLiftAmt.value = 0.4;
-
-  // big dark billows either side of where the path goes into the storm wall; even entries are towers, odd ones banks
-  const gatePl: Placement[] = [
-    { x: -44, y: 44, z: -1196, scale: 2.4, rot: 0.3 },
-    { x: -26, y: 36, z: -1186, scale: 2.0, rot: Math.PI / 2 },
-    { x: 42, y: 46, z: -1194, scale: 2.3, rot: -0.4 },
-    { x: 26, y: 37, z: -1189, scale: 2.0, rot: Math.PI / 2 + 0.15 },
-    { x: -5, y: 68, z: -1200, scale: 1.8, rot: 0.2 },
-    { x: -72, y: 40, z: -1184, scale: 2.6, rot: Math.PI / 2 - 0.2 },
-  ];
-  const gate = softenCumulus(new CumulusField(rng, gatePl, { variants: 4 }));
-  own.add(gate.group);
-  const gateLit = new THREE.Color(0.56, 0.54, 0.7), gateShade = new THREE.Color(0.24, 0.25, 0.4), boltTint = new THREE.Color(0.75, 0.82, 1.0), tmpC = new THREE.Color();
 
   // ---------- landings: a puff of cloud under the paws ----------
   const puffs = new Puffs(0xfff2e8, 48, 4242);
@@ -147,16 +125,6 @@ export function buildSky(ctx: SetContext): BuiltSet {
       const gloom = smoothstep(-1080, -1190, z);
       if (on) {
         sea.update(light, gloom, t);
-        clouds.update(light.sky, light.fog, light.sunIntensity);
-        const cu = clouds.uniforms;
-        cu.uLit.value.lerp(warmLit, 0.4); cu.uShade.value.lerp(roseLilac, 0.45);
-        cu.uLit.value.lerp(lilacGrey, gloom * 0.3); cu.uShade.value.lerp(lilacGrey, gloom * 0.3);
-        cu.uRim.value.multiplyScalar(0.7);
-        gate.update(light.sky, light.fog, light.sunIntensity);
-        const gu = gate.uniforms;
-        // lightning close by lights them up for a moment
-        tmpC.copy(boltTint).multiplyScalar(nest.flashLevel * 1.5);
-        gu.uLit.value.lerp(gateLit, 0.7).add(tmpC); gu.uShade.value.copy(gateShade).add(tmpC);
         // a puff of cloud under the front and back paws at each landing
         if (!jumped) for (const tc of touches) {
           if (prevZ > tc.z && z <= tc.z) {

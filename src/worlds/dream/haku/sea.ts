@@ -1,13 +1,14 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { box, cyl, glow, mergeStatic, roofGeometry, sphere, toon, type Placement } from '../../../engine/Builders';
-import { CumulusField, cumulusGeometry } from '../../../engine/Clouds';
+import type { CloudLayer } from '../../../engine/Atmosphere';
 import { fluffyForest } from '../../../engine/Foliage';
 import { HeightGrid } from '../../../engine/HeightGrid';
 import { Painter, boxUV } from '../../../engine/Paint';
 import { SeaMaterial } from '../../../engine/Water';
 import type { Sky } from '../../../engine/Sky';
 import { Rng, TAU, clamp, lerp, noise2, smoothstep } from '../../../engine/math';
+import { GLSL_SKY_PICTURE } from '../garden/nightSky';
 import { buildBathhouse } from '../../ghibli/bathhouse';
 import { stoneWall } from '../../ghibli/characterTextures';
 import { MoonGlitter, Streaks, haloTexture, starReflections } from './glints';
@@ -16,7 +17,7 @@ import { BATHHOUSE, ISLANDS, SEA_Y, TRACK, WATER_DROP, inPonyoWater, trackX } fr
 /*
  * The night sea of spirits: still, shallow water to the horizon, the moon's glittering path on it, star
  * reflections, small islands each with a lone house with lit windows, lamp posts standing in the water,
- * the bathhouse glowing far behind, and a soft floor of cloud ahead that the rider falls into at the end.
+ * the bathhouse glowing far behind. The floor of cloud ahead that the rider falls into at the end is `FALL_SEA`.
  * Heights below are measured from the sea's surface (SEA_Y) unless they say otherwise.
  */
 
@@ -193,17 +194,23 @@ export interface NightSea {
   occluders: THREE.Object3D[];
   /** the moon's direction last frame (from the sky), for things that sit in its path */
   moonDir: THREE.Vector3;
-  update(t: number, cam: THREE.Vector3, sky: SkyUniforms, fog: THREE.FogExp2, sunIntensity: number, z: number): void;
+  update(t: number, cam: THREE.Vector3, sky: SkyUniforms, fog: THREE.FogExp2, z: number): void;
 }
 
-export function buildNightSea(rng: Rng, lowDetail: boolean): NightSea {
+/** `picture`: the uniforms of the sky the water mirrors. */
+/** The floor of cloud the rider falls into, as volumetric cloud (engine/Atmosphere.ts): the sea before it stays open. */
+export const FALL_SEA: CloudLayer = {
+  bottom: 5, top: 36, hole: { x: 0, z: -2080, rx: 420, rz: 262 }, fade: 700, gain: 2.2,
+};
+
+export function buildNightSea(rng: Rng, lowDetail: boolean, picture: Record<string, THREE.IUniform>): NightSea {
   const group = new THREE.Group();
   const occluders: THREE.Object3D[] = [];
 
   // ---------- the water ----------
   const grid = new HeightGrid(-520, 520, -2720, -1640, 4, groundHeight);
   const waterY = SEA_Y - WATER_DROP;
-  const sea = new SeaMaterial(grid, { nightDeep: 0x081834, nightShallow: 0x1c4470, sand: 0x6a6a5a, waterY });
+  const sea = new SeaMaterial(grid, { nightDeep: 0x081834, nightShallow: 0x1c4470, sand: 0x6a6a5a, waterY, mirror: { glsl: GLSL_SKY_PICTURE, uniforms: picture } });
   const water = new THREE.Mesh(new THREE.PlaneGeometry(1300, 1250, 130, 125), sea.material);
   water.rotation.x = -Math.PI / 2;
   water.position.set(0, waterY, -2180);
@@ -277,7 +284,7 @@ export function buildNightSea(rng: Rng, lowDetail: boolean): NightSea {
   });
   mergeStatic(islands);
   group.add(islands);
-  group.add(fluffyForest({ shape: 'conifer', trunk: 0x3a2e28, leaves: [0x1e3a34, 0x24443a, 0x1a3330] }, trees, rng, { variants: 2 }));
+  group.add(fluffyForest({ shape: 'conifer', trunk: 0x3a2e28, leaves: [0x1e3a34, 0x24443a, 0x1a3330], fine: true }, trees, rng, { variants: 2 }));
 
   // ---------- lamp posts standing in the water ----------
   const lampSpots: THREE.Vector3[] = [];
@@ -315,41 +322,12 @@ export function buildNightSea(rng: Rng, lowDetail: boolean): NightSea {
 
   group.add(streaks.build());
 
-  // ---------- the cloud floor ahead, which the rider falls into (heights here are world heights) ----------
-  const field = new CumulusField(rng, []);
-  const clouds = new THREE.Group();
-  {
-    const cr = new Rng(733);
-    const geos = [cumulusGeometry(cr, 'bank'), cumulusGeometry(cr, 'bank'), cumulusGeometry(cr, 'bank')];
-    const spots: Array<{ x: number; y: number; z: number; s: number; sy: number; rot: number }> = [];
-    // big banks where the rider sinks in, their tops at about y 28-32
-    for (const [x, z] of [[-14, -2392], [16, -2400], [-4, -2424], [30, -2440], [-34, -2420]]) spots.push({ x, y: 11, z, s: cr.range(2.3, 2.7), sy: 1.05, rot: cr.range(0, TAU) });
-    const n = lowDetail ? 26 : 44;
-    for (let tries = 0; spots.length < n && tries < 600; tries++) {
-      const wide = cr.chance(0.3);
-      const x = wide ? cr.range(-300, 300) : cr.range(-130, 130), z = cr.range(-2330, -2680);
-      // leave the air clear round the falling rider until the very end
-      if (Math.abs(x) < 36 && z > -2372) continue;
-      spots.push({ x, y: cr.range(7, 11), z, s: cr.range(1.7, 2.8), sy: cr.range(0.7, 0.95), rot: cr.range(0, TAU) });
-    }
-    const p = new THREE.Vector3(), s = new THREE.Vector3();
-    geos.forEach((geo, vi) => {
-      const mine = spots.filter((_, i) => i % geos.length === vi);
-      const im = new THREE.InstancedMesh(geo, field.material, mine.length);
-      mine.forEach((c, i) => { m4.compose(p.set(c.x, c.y, c.z), q.setFromAxisAngle(up, c.rot), s.set(c.s, c.s * c.sy, c.s)); im.setMatrixAt(i, m4); });
-      im.instanceMatrix.needsUpdate = true;
-      im.computeBoundingSphere();
-      clouds.add(im);
-    });
-  }
-  group.add(clouds);
-
   const moonDir = new THREE.Vector3(-0.2, 0.34, -0.92).normalize();
 
   const seaSun = { value: new THREE.Color() };
   return {
     group, grid, occluders, moonDir,
-    update(t, cam, sky, fog, sunIntensity, z) {
+    update(t, cam, sky, fog, z) {
       moonDir.copy(sky.moonDir.value).normalize();
       // the water gets a dimmer moon than the sky: at full strength its highlight, seen from up here looking
       // down the moon's path, blooms into one white oval
@@ -358,7 +336,6 @@ export function buildNightSea(rng: Rng, lowDetail: boolean): NightSea {
       stars.update(t, fog);
       glitter.update(t, cam, moonDir, fog);
       streaks.update(t, fog);
-      field.update(sky, fog, sunIntensity);
       // lanterns flicker a little
       const flick = 1 + Math.sin(t * 7.3) * 0.05 + Math.sin(t * 13.1) * 0.03;
       glassMat.color.setHex(0xffc878).multiplyScalar(1.7 * flick);

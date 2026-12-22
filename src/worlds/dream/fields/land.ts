@@ -92,7 +92,7 @@ export function baseHeight(x: number, z: number) {
   return h;
 }
 
-export function buildLand(road: Road, rng: Rng): Land {
+export function buildLand(road: Road, rng: Rng, picture: Record<string, THREE.IUniform>): Land {
   const group = new THREE.Group(), back = new THREE.Group(), hills = new THREE.Group();
 
   // ---------- the lane: left of the power line, straight on behind the dive ----------
@@ -273,7 +273,7 @@ export function buildLand(road: Road, rng: Rng): Land {
   terrain({ xMin: 164, xMax: 468, zMin: -292, zMax: -60, res: 8, chunk: 120, drop: 0.25 }, hills);
 
   // ---------- paddy water and bunds, in stretches along z ----------
-  const water = paddyWater();
+  const water = paddyWater(picture);
   const STRETCH = 96;
   const stretches = new Map<number, Cell[]>();
   // fields behind z -300 go with the back ground (key 1, which no stretch in front can have)

@@ -3,7 +3,8 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Rng, TAU, clamp, lerp, smoothstep } from '../../../engine/math';
 import { NEST, type Road } from '../layout';
 import type { ScreenFx } from '../common';
-import { GLSL_CLOUD_WEAR, lumpPuff } from '../../../engine/Clouds';
+import { GLSL_BILLOWS, GLSL_BILLOW_PUSH, GLSL_CLOUD_FRINGE, GLSL_CLOUD_WEAR, fringeMaterial, lumpPuff, puffBall, withFringe } from '../../../engine/Clouds';
+import { cloudNoiseTexture } from '../../../engine/Noise3D';
 import { GLSL_CAP, GLSL_NOISE, noise3, type SkyLight } from './shared';
 
 /*
@@ -105,12 +106,12 @@ type Puff = [number, number, number, number];
  */
 function puffMass(puffs: Puff[], ring: { r: number; y: number }, y0: number, y1: number) {
   const g = mergeGeometries(puffs.map(([x, y, z, r]) => {
-    const p = new THREE.IcosahedronGeometry(r, 2);
-    p.deleteAttribute('uv');
+    const p = puffBall(r, 4);
     p.translate(x, y, z);
     // lumpy, not round (lumps sized to the puff)
     return lumpPuff(p, r, 4.5 / r);
   }), false)!;
+  g.computeVertexNormals();
   const pos = g.attributes.position as THREE.BufferAttribute;
   const cn = new Float32Array(pos.count * 3), ch = new Float32Array(pos.count);
   const p = new THREE.Vector3(), c = new THREE.Vector3();
@@ -202,16 +203,19 @@ const WALL_FRAG = /* glsl */ `
   varying vec3 vWorld; varying vec3 vLocal; varying vec3 vN; varying float vBulge; varying float vFogDepth;
   ${GLSL_NOISE}
   ${GLSL_CAP}
+  ${GLSL_BILLOWS}
   ${STORM_COMMON}
   void main() {
     vec3 n = normalize(vN);
+    vec4 bil = billows(vWorld, n, 46.0, length(cameraPosition - vWorld));
+    n = normalize(mix(n, bil.xyz, 0.8));
     // the storm turns slowly: the painted pattern is sampled in a frame that turns with it
     float c = cos(uSpin), s = sin(uSpin);
     vec3 p = vec3(c * vLocal.x - s * vLocal.z, vLocal.y, s * vLocal.x + c * vLocal.z);
     float theta = atan(p.z, p.x);
     float puff = noise3(p * 0.022) * 0.55 + noise3(p * 0.061 + 4.7) * 0.3 + noise3(p * 0.15 + 9.1) * 0.15;
     // a wide soft terminator, nudged by the painted puffs
-    float d = dot(n, uSunDir) + (puff - 0.5) * 0.6;
+    float d = dot(n, uSunDir) + (puff - 0.5) * 0.35 + bil.w * 0.8;
     float lit = smoothstep(-0.35, 0.65, d);
     vec3 col = mix(uShade, uLit, lit);
     float flick = 0.0;
@@ -246,6 +250,7 @@ const WALL_FRAG = /* glsl */ `
   #else
     col *= mix(0.72, 1.0, smoothstep(0.0, 0.6, vBulge));
   #endif
+    col *= 1.0 + 1.3 * clamp(bil.w, -0.25, 0.12);
     col += uShade * 0.15 * clamp(n.y, 0.0, 1.0);
     gl_FragColor = vec4(stormFinish(col, n, vWorld, vFogDepth, puff, flick), 1.0);
   }
@@ -254,11 +259,15 @@ const WALL_FRAG = /* glsl */ `
 const PUFF_VERT = /* glsl */ `
   attribute vec3 cloudN; attribute float cloudH;
   varying vec3 vN; varying vec3 vPN; varying vec3 vObj; varying vec3 vWorld; varying float vH; varying float vFogDepth;
+  ${GLSL_BILLOW_PUSH}
   void main() {
     vec4 wp = modelMatrix * vec4(position, 1.0);
+    vPN = normalize(mat3(modelMatrix) * normal);
+    vec3 pushed = billowPushed(wp.xyz, vPN, 24.0);
+    wp.xyz += vPN * billowPush(wp.xyz, 24.0);
+    vPN = pushed;
     // the noise that wears the outlines, scaled to these big puffs (10-28 across, the engine's cumulus is sized for about 4)
     vObj = position * 0.22;
-    vPN = normalize(mat3(modelMatrix) * normal);
     vN = normalize(mat3(modelMatrix) * normalize(normal * 0.24 + cloudN));
     vH = cloudH; vWorld = wp.xyz;
     vec4 mv = viewMatrix * wp;
@@ -273,16 +282,19 @@ const PUFF_FRAG = /* glsl */ `
   ${GLSL_CAP}
   ${STORM_COMMON}
   ${GLSL_CLOUD_WEAR}
+  ${GLSL_CLOUD_FRINGE}
+  ${GLSL_BILLOWS}
   void main() {
     vec3 n = normalize(vN);
-    // ragged outlines instead of round ones (drawn with alpha-to-coverage)
-    float nz = cloudNoise2(vObj);
-    float a = cloudWear(nz, normalize(vPN), normalize(cameraPosition - vWorld), 1.0);
-    if (a < 0.02) discard;
-    float d = dot(n, uSunDir) + (nz - 0.5) * 0.3;
+    vec4 bil = billows(vWorld, normalize(mix(n, normalize(vPN), 0.5)), 24.0, length(cameraPosition - vWorld));
+    // soft ragged outlines instead of round ones
+    float nz = clamp(cloudNoise2(vObj) * 0.45 + 0.28 + bil.w * 1.6, 0.0, 1.0);
+    float a = cloudFringe(nz, normalize(vPN), normalize(cameraPosition - vWorld), 0.5);
+    cloudPass(a);
+    float d = mix(dot(n, uSunDir), dot(bil.xyz, uSunDir), 0.75) + (nz - 0.5) * 0.3;
     float lit = smoothstep(-0.45, 0.55, d) * 0.8 + smoothstep(0.35, 0.8, d) * 0.2;
     vec3 col = mix(uShade, uLit, lit);
-    col *= mix(0.72, 1.0, smoothstep(0.0, 0.45, vH));
+    col *= mix(0.72, 1.0, smoothstep(0.0, 0.45, vH)) * (0.94 + 2.0 * clamp(bil.w, -0.25, 0.1));
     col = mix(col, uDeep, (1.0 - smoothstep(30.0, 260.0, vWorld.y)) * 0.55);
     gl_FragColor = vec4(stormFinish(col, n, vWorld, vFogDepth, 0.5, 0.0), a);
   }
@@ -313,14 +325,15 @@ export function buildNest(road: Road, lowDetail: boolean): Nest {
     uSunDir: { value: new THREE.Vector3(0.5, 0.08, -0.86).normalize() }, uRim: { value: new THREE.Color() },
     uFogColor: { value: new THREE.Color() }, uFogDensity: { value: 0.001 },
     uBolt: { value: glow4 }, uBoltCol: { value: new THREE.Color(0.75, 0.82, 1.0).multiplyScalar(1.7) },
-    uSpin: { value: 0 }, uTime: { value: 0 }, uFlicker: { value: 0 },
+    uSpin: { value: 0 }, uTime: { value: 0 }, uFlicker: { value: 0 }, tNoise: { value: cloudNoiseTexture() },
   };
   const colours = () => ({ uLit: { value: new THREE.Color() }, uShade: { value: new THREE.Color() }, uDeep: { value: new THREE.Color() }, uBand: { value: new THREE.Color() }, uCap: { value: new THREE.Vector2(0.58, 0.8) }, uLiningCap: { value: new THREE.Vector2(1.05, 1.7) } });
   const outC = colours(), inC = colours(), puffC = colours();
   const outerMat = new THREE.ShaderMaterial({ uniforms: { ...common, ...outC }, vertexShader: WALL_VERT, fragmentShader: WALL_FRAG });
   const innerMat = new THREE.ShaderMaterial({ uniforms: { ...common, ...inC }, vertexShader: WALL_VERT, fragmentShader: WALL_FRAG, defines: { INNER: '' } });
   puffC.uLiningCap.value.set(0.8, 0.93);
-  const puffMat = new THREE.ShaderMaterial({ uniforms: { ...common, ...puffC }, vertexShader: PUFF_VERT, fragmentShader: PUFF_FRAG, alphaToCoverage: true });
+  const puffMat = new THREE.ShaderMaterial({ uniforms: { ...common, ...puffC }, vertexShader: PUFF_VERT, fragmentShader: PUFF_FRAG });
+  const puffEdge = fringeMaterial(puffMat);
 
   // ---------- the two faces of the wall ----------
   const seg = lowDetail ? 120 : 180, step = lowDetail ? 9 : 6;
@@ -357,7 +370,7 @@ export function buildNest(road: Road, lowDetail: boolean): Nest {
   ring(Math.round(46 * lod), () => rMid(TOP) + rng.range(-8, 8), () => TOP - 8 + rng.range(0, 6), () => rng.range(12, 16), crown);
   ring(Math.round(44 * lod), () => rOut(TOP) - 6 + rng.range(0, 8), () => TOP - 26 + rng.range(-12, 8), () => rng.range(14, 22), crown);
   ring(Math.round(40 * lod), () => rIn(TOP) + rng.range(-4, 4), () => TOP - 22 + rng.range(-10, 8), () => rng.range(12, 20), crown);
-  group.add(new THREE.Mesh(puffMass(crown, { r: rMid(TOP), y: TOP + 4 }, TOP - 40, TOP + 50), puffMat));
+  group.add(withFringe(new THREE.Mesh(puffMass(crown, { r: rMid(TOP), y: TOP + 4 }, TOP - 40, TOP + 50), puffMat), puffEdge));
   const outside: THREE.BufferGeometry[] = [];
   const foot: Puff[] = [];
   ring(Math.round(80 * lod), () => rOut(40) + rng.range(4, 22), () => rng.range(24, 46), () => rng.range(12, 26), foot);
@@ -381,7 +394,7 @@ export function buildNest(road: Road, lowDetail: boolean): Nest {
   }
   const billows = new THREE.Mesh(mergeGeometries(outside, false)!, puffMat);
   billows.geometry.computeBoundingSphere();
-  group.add(billows);
+  group.add(withFringe(billows, puffEdge));
 
   // ---------- wind streaks racing round the outside (the pattern moves along them; the arcs stay put) ----------
   const streakU = { uTime: { value: 0 }, uAmount: { value: 0.5 }, uCol: { value: new THREE.Color(0.9, 0.9, 1) } };

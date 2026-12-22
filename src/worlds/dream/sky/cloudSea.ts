@@ -1,18 +1,30 @@
 import * as THREE from 'three';
-import { CumulusField } from '../../../engine/Clouds';
-import type { Placement } from '../../../engine/Builders';
-import { Rng, TAU, clamp, fbm, lerp, noise2, smoothstep } from '../../../engine/math';
+import type { CloudLayer } from '../../../engine/Atmosphere';
+import { clamp, fbm, lerp, noise2, smoothstep } from '../../../engine/math';
 import { NEST, type Road } from '../layout';
-import { GLSL_CAP, GLSL_NOISE, softenCumulus, type SkyLight } from './shared';
+import { GLSL_CAP, GLSL_NOISE, type SkyLight } from './shared';
 
 /*
- * The sea of cloud above which the sky scene happens: a broad heightfield of soft cumulus tops (y 33 to 44)
- * reaching to the horizon, a cloud dome under every spot where the Catbus's paws come down, and cumulus
- * towers, banks and small drifting cloudlets on top of it.
+ * The sea of cloud above which the sky scene happens. What is seen is a slab of volumetric cloud (`SKY_SEA`), with
+ * heaps standing up on both sides of the way. Under it lies a broad heightfield of soft tops (y 33 to 44) reaching
+ * to the horizon, with a dome under every spot where the Catbus's paws come down: the ground of this scene, and the
+ * backing the slab thins out into.
  */
 
 /** A spot where the path comes down onto a cloud top. */
 export interface Touch { x: number; y: number; z: number }
+
+/**
+ * The volumetric cloud the scene is drawn with (engine/Atmosphere.ts): heaps standing up to about where the paws come
+ * down, none inside the storm's ring. The heightfield below it is the far floor it thins out into, and the ground
+ * that acorns land on.
+ */
+export const SKY_SEA: CloudLayer = {
+  bottom: 14, top: 70, hole: { x: NEST.x, z: NEST.z, rx: 168, rz: 168 }, fade: 420,
+  lane: 0.36, banks: { from: 44, to: 130, rise: 0.12 }, shade: new THREE.Color(0.3, 0.24, 0.38), gain: 3.2,
+};
+/** how far below its own height the heightfield is drawn, to leave the volume in front of it */
+const SUNK = 13;
 
 /** The exact low points of the path near each nominal z. */
 export function findTouches(road: Road, nominal: number[]): Touch[] {
@@ -175,6 +187,7 @@ export class CloudSea {
     });
     this.mesh = new THREE.Mesh(geo, mat);
     this.mesh.frustumCulled = false;
+    this.mesh.position.y = -SUNK;
   }
 
   /** Colours from the world's light: warm peach tops, lilac shade; `gloom` darkens the foot of the storm. */
@@ -194,63 +207,4 @@ export class CloudSea {
     u.uGloom.value = gloom;
     u.uTime.value = t;
   }
-}
-
-/** Is a cloud at (x, z) of radius r in front of the low sun, seen from somewhere along the bounding stretch? */
-function hidesSun(road: Road, sunDir: THREE.Vector3, x: number, z: number, r: number) {
-  const sunAz = Math.atan2(sunDir.x, -sunDir.z);
-  for (let zr = -940; zr >= -1180; zr -= 20) {
-    if (z > zr) continue;
-    const p = road.at(zr);
-    const dx = x - p.x, dz = z - zr, d = Math.hypot(dx, dz);
-    const az = Math.atan2(dx, -dz);
-    if (Math.abs(az - sunAz) < Math.atan(r / d) + 0.07) return true;
-  }
-  return false;
-}
-
-/**
- * Cumulus on the sea: towers (60-150 tall) and long banks out to the horizon, and small cloudlets that
- * drift past close to the path. Towers and banks alternate in the list so each gets the right shape
- * (CumulusField makes even variants towers and odd ones banks).
- */
-export function seaClouds(rng: Rng, road: Road, height: (x: number, z: number) => number, lowDetail: boolean) {
-  const sunDir = new THREE.Vector3(0.5, 0.08, -0.86).normalize();
-  // clear of the storm and of the anvil that spreads out over its top (radius about 320)
-  const nestClear = (x: number, z: number, r: number) => Math.hypot(x - NEST.x, z - NEST.z) > 340 + r;
-  // the airship's track on the left (see flyers.ts)
-  const shipClear = (x: number, z: number, r: number) => x > -30 + r || x < -150 - r || z > -940 + r || z < -1110 - r;
-  const towers: Placement[] = [], banks: Placement[] = [];
-  const nT = lowDetail ? 9 : 16, nB = lowDetail ? 9 : 16;
-  for (let i = 0; i < 400 && towers.length < nT; i++) {
-    const near = towers.length < nT * 0.6;
-    const z = rng.range(-560, -1650), x = rng.sign() * rng.range(near ? 110 : 260, near ? 360 : 700);
-    const scale = rng.range(3.2, 6.5), r = 12 * scale;
-    // cloudlets are small, so they go anywhere off the path; towers keep clear of the sun, the storm and the airship
-    if (!nestClear(x, z, r) || !shipClear(x, z, r + 20) || hidesSun(road, sunDir, x, z, r)) continue;
-    towers.push({ x, y: height(x, z) - 4, z, scale, rot: rng.range(0, TAU) });
-  }
-  for (let i = 0; i < 400 && banks.length < nB; i++) {
-    const a = rng.range(0, TAU), d = rng.range(240, 900);
-    const x = Math.sin(a) * d, z = -1060 + Math.cos(a) * d * 1.3;
-    const scale = rng.range(3.5, 7), r = 18 * scale;
-    if (!nestClear(x, z, r) || hidesSun(road, sunDir, x, z, r * 0.5)) continue;
-    banks.push({ x, y: height(x, z) - 3, z, scale, rot: rng.range(-0.5, 0.5) + (rng.chance(0.5) ? 0 : Math.PI) });
-  }
-  // little clouds near the path, so the speed shows; they keep out of the Catbus's way
-  const lets: Placement[] = [];
-  const nL = lowDetail ? 6 : 12;
-  for (let i = 0; i < 300 && lets.length < nL; i++) {
-    const z = rng.range(-950, -1175), scale = rng.range(0.5, 1.0);
-    const p = road.at(z), lat = rng.sign() * rng.range(10 + 19 * scale, 70);
-    const x = p.x + p.rx * lat, zz = z + p.rz * lat;
-    if (!shipClear(x, zz, 25) || !nestClear(x, zz, 20)) continue;
-    if (lets.some((o) => Math.hypot(o.x - x, o.z - zz) < 30)) continue;
-    lets.push({ x, y: p.y + rng.range(-1, 5), z: zz, scale, rot: rng.range(0, TAU) });
-  }
-  const evens = [...towers, ...lets.filter((_, i) => i % 2 === 0)], odds = [...banks, ...lets.filter((_, i) => i % 2 === 1)];
-  const n = Math.min(evens.length, odds.length);
-  const placements: Placement[] = [];
-  for (let i = 0; i < n; i++) placements.push(evens[i], odds[i]);
-  return softenCumulus(new CumulusField(rng, placements, { variants: 6 }));
 }

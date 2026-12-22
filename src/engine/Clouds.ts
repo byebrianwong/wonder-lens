@@ -1,7 +1,8 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Rng } from './math';
 import type { Placement } from './Builders';
+import { cloudNoiseTexture } from './Noise3D';
 
 /**
  * Painted-looking cumulus clouds, in the style of a Ghibli background.
@@ -22,7 +23,64 @@ export interface CumulusOptions {
   variants?: number;
   /** how strongly the puffs' outlines are worn away: 0 keeps round puffs, 1 is the default */
   erode?: number;
+  /** relief of round billows on the puffs, for clouds seen from close by: the size of the biggest ones in metres (left out: smooth puffs) */
+  billows?: number;
 }
+
+/**
+ * GLSL for a vertex shader: how far to push a cloud's surface out along its normal, in metres, so the biggest two sizes
+ * of `billows` also show on its outline. `billowPushed(p, n, size)` is the normal `n` after that push. Needs the uniform `tNoise`.
+ */
+export const GLSL_BILLOW_PUSH = /* glsl */ `
+  uniform highp sampler3D tNoise;
+  float billowPush(vec3 p, float size) {
+    vec3 q = p / size * 0.145;
+    return size * ((textureLod(tNoise, q, 0.0).g - 0.5) * 0.62 + (textureLod(tNoise, q * 2.6 + 0.31, 0.0).g - 0.5) * 0.26);
+  }
+  vec3 billowPushed(vec3 p, vec3 n, float size) {
+    vec3 t = normalize(abs(n.y) < 0.9 ? cross(n, vec3(0.0, 1.0, 0.0)) : cross(n, vec3(1.0, 0.0, 0.0))), b = cross(n, t);
+    float e = size * 0.12;
+    vec2 rise = vec2(billowPush(p + t * e, size), billowPush(p + b * e, size)) - billowPush(p, size);
+    return normalize(n - (t * rise.x + b * rise.y) / e);
+  }
+`;
+
+const balls = new Map<number, THREE.BufferGeometry>();
+/** A round puff of radius `r` with shared corners (few points for its smoothness), ready to be pushed about. */
+export function puffBall(r: number, detail: number) {
+  let unit = balls.get(detail);
+  if (!unit) { unit = new THREE.IcosahedronGeometry(1, detail); unit.deleteAttribute('uv'); unit = mergeVertices(unit, 1e-4); balls.set(detail, unit); }
+  const g = unit.clone();
+  g.scale(r, r, r);
+  return g;
+}
+
+/**
+ * Round billows of four sizes with creases between them, for a cloud drawn as a surface. `billows(p, n, size, dist)`
+ * takes a point in the world, its normal, the size of the biggest billows in metres and the distance to the eye. It
+ * gives back the normal with the relief on it (xyz) and how far out of a crease the point stands (w, about -0.25 to
+ * 0.25). Sizes too small to see from there are left out. Needs the uniform `tNoise` (engine/Noise3D).
+ */
+export const GLSL_BILLOWS = /* glsl */ `
+  uniform highp sampler3D tNoise;
+  vec4 billows(vec3 p, vec3 n, float size, float dist) {
+    vec3 t = normalize(abs(n.y) < 0.9 ? cross(n, vec3(0.0, 1.0, 0.0)) : cross(n, vec3(1.0, 0.0, 0.0))), b = cross(n, t);
+    vec3 q = p / size;
+    float d = dist / size, f = 0.145, height = 0.0;
+    vec2 lean = vec2(0.0);
+    vec4 w = vec4(0.5, 0.32, 0.14, 0.05), seen = 1.0 - smoothstep(vec4(90.0, 34.0, 13.0, 5.0), vec4(160.0, 70.0, 28.0, 12.0), vec4(d));
+    for (int i = 0; i < 4; i++) {
+      if (seen[i] <= 0.0) break;
+      vec3 o = q * f + float(i) * 0.31;
+      float h = textureLod(tNoise, o, 0.0).g;
+      vec2 s = vec2(textureLod(tNoise, o + t * 0.018, 0.0).g, textureLod(tNoise, o + b * 0.018, 0.0).g) - h;
+      height += (h - 0.52) * w[i] * seen[i];
+      lean += s * w[i] * seen[i];
+      f *= 2.6;
+    }
+    return vec4(normalize(n - (t * lean.x + b * lean.y) * 5.0), height);
+  }
+`;
 
 /**
  * GLSL for wearing a puff's outline away. `cloudNoise2(p)` is a two-octave noise in [0, 1], sized for puffs about
@@ -50,6 +108,48 @@ export const GLSL_CLOUD_WEAR = /* glsl */ `
 `;
 
 /**
+ * GLSL for a soft outline on a cloud drawn as a surface: `cloudFringe(nz, puffNormal, toCamera, width)` is 0 on the
+ * puff's silhouette and 1 further in, uneven by the noise `nz`. The cloud is drawn twice with it (see `withFringe`):
+ * first the solid middle, which hides what is behind it, then the see-through edge blended over that.
+ * `cloudPass(a)` throws away the points that belong to the other pass.
+ */
+export const GLSL_CLOUD_FRINGE = /* glsl */ `
+  float cloudFringe(float nz, vec3 pn, vec3 V, float width) {
+    float facing = abs(dot(pn, V));
+    return smoothstep(0.05, 0.05 + width, facing + (nz - 0.5) * 0.9 * min(1.0, facing * 3.0));
+  }
+  void cloudPass(float a) {
+    #ifdef FRINGE
+      if (a > 0.97 || a < 0.01) discard;
+    #else
+      if (a <= 0.97) discard;
+    #endif
+  }
+`;
+
+/** The material of the see-through edge that goes with `core` (same uniforms, same shaders). */
+export function fringeMaterial(core: THREE.ShaderMaterial) {
+  return new THREE.ShaderMaterial({
+    uniforms: core.uniforms, vertexShader: core.vertexShader, fragmentShader: core.fragmentShader,
+    defines: { ...core.defines, FRINGE: 1 }, transparent: true, depthWrite: false,
+  });
+}
+
+/** Adds the see-through edge to a cloud's mesh, sharing its shape and its copies. Returns the mesh. */
+export function withFringe<T extends THREE.Mesh>(mesh: T, fringe: THREE.ShaderMaterial): T {
+  const many = mesh as unknown as THREE.InstancedMesh;
+  let edge: THREE.Mesh;
+  if (many.isInstancedMesh) {
+    const im = new THREE.InstancedMesh(many.geometry, fringe, many.count);
+    im.instanceMatrix = many.instanceMatrix;
+    im.boundingSphere = many.boundingSphere;
+    edge = im;
+  } else edge = new THREE.Mesh(mesh.geometry, fringe);
+  mesh.add(edge);
+  return mesh;
+}
+
+/**
  * Pushes a sphere's points in or out along their normals by a noise of their position, so a puff is lumpy, not
  * round. The same position always gets the same push, so the sphere's shared corners stay joined. `scale` sizes
  * the lumps (1 suits puffs about 4 units across; use about 4 / radius for others).
@@ -65,8 +165,6 @@ export function lumpPuff(g: THREE.BufferGeometry, r: number, scale = 1) {
   return g;
 }
 
-/** A comment in the fragment shader where the colour is final, before the cap and the fog (for scenes that adjust it). */
-export const CUMULUS_HOOK = '/* cumulus: colour done */';
 
 export class CumulusField {
   readonly group = new THREE.Group();
@@ -82,17 +180,27 @@ export class CumulusField {
     uErode: { value: 1 },
     /** brightness cap: luminance above x eases towards y. Keep y under the bloom threshold (0.97). */
     uCap: { value: new THREE.Vector2(0.6, 0.86) },
+    uBillow: { value: 0 },
+    tNoise: { value: null as THREE.Texture | null },
   };
   readonly material: THREE.ShaderMaterial;
+  /** the see-through edge of clouds with billows (see `withFringe`) */
+  readonly fringe: THREE.ShaderMaterial | null;
 
   constructor(rng: Rng, placements: Placement[], opts: CumulusOptions = {}) {
     this.uniforms.uErode.value = opts.erode ?? 1;
+    if (opts.billows) { this.uniforms.uBillow.value = opts.billows; this.uniforms.tNoise.value = cloudNoiseTexture(); }
     this.material = new THREE.ShaderMaterial({
       uniforms: this.uniforms,
-      alphaToCoverage: true,
+      defines: opts.billows ? { BILLOWS: 1 } : {},
+      alphaToCoverage: !opts.billows,
       vertexShader: /* glsl */ `
         attribute vec3 cloudN;
         attribute float cloudH;
+        #ifdef BILLOWS
+        uniform float uBillow;
+        ${GLSL_BILLOW_PUSH}
+        #endif
         varying vec3 vN; varying vec3 vPN; varying vec3 vWorld; varying vec3 vObj; varying float vH; varying float vFogDepth;
         void main() {
           mat4 m = modelMatrix;
@@ -105,6 +213,13 @@ export class CumulusField {
           vec4 wp = m * vec4(position, 1.0);
           mat3 nm = mat3(m);
           vPN = normalize(nm * normal);
+          #ifdef BILLOWS
+            // (the flat base stays flat)
+            float up = smoothstep(0.0, 0.15, cloudH);
+            vec3 pushed = billowPushed(wp.xyz, vPN, uBillow);
+            wp.xyz += vPN * billowPush(wp.xyz, uBillow) * up;
+            vPN = normalize(mix(vPN, pushed, up));
+          #endif
           // mostly the cloud's overall shape, a little of each puff's own roundness
           vN = normalize(nm * normalize(normal * 0.24 + cloudN));
           vH = cloudH;
@@ -120,6 +235,11 @@ export class CumulusField {
         uniform float uErode; uniform vec2 uCap;
         varying vec3 vN; varying vec3 vPN; varying vec3 vWorld; varying vec3 vObj; varying float vH; varying float vFogDepth;
         ${GLSL_CLOUD_WEAR}
+        #ifdef BILLOWS
+        uniform float uBillow;
+        ${GLSL_BILLOWS}
+        ${GLSL_CLOUD_FRINGE}
+        #endif
         vec3 cloudCap(vec3 c) {
           float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
           if (l <= uCap.x) return c;
@@ -129,16 +249,34 @@ export class CumulusField {
           vec3 V = normalize(cameraPosition - vWorld);
           vec3 n = normalize(vN);
           float nz = cloudNoise2(vObj);
+          #ifdef BILLOWS
+            vec4 bil = billows(vWorld, normalize(mix(n, normalize(vPN), 0.45)), uBillow, length(cameraPosition - vWorld));
+            nz = clamp(nz * 0.45 + 0.28 + bil.w * 1.6, 0.0, 1.0);
+          #endif
           // the flat base keeps a cleaner edge
-          float a = cloudWear(nz, normalize(vPN), V, uErode * mix(0.5, 1.0, smoothstep(0.02, 0.3, vH)));
-          if (a < 0.02) discard;
+          #ifdef BILLOWS
+            float a = cloudFringe(nz, normalize(vPN), V, 0.55 * uErode);
+            // it opens up right in front of the camera, so flying into one is soft
+            a *= smoothstep(4.0, 26.0, length(cameraPosition - vWorld));
+            cloudPass(a);
+          #else
+            float a = cloudWear(nz, normalize(vPN), V, uErode * mix(0.5, 1.0, smoothstep(0.02, 0.3, vH)));
+            if (a < 0.02) discard;
+          #endif
 
           float d = dot(n, uSunDir) + (nz - 0.5) * 0.3;
+          #ifdef BILLOWS
+            d = mix(d, dot(bil.xyz, uSunDir), 0.6);
+          #endif
           // a wide soft terminator, then a gentle second step so the light side has painted bands
           float lit = smoothstep(-0.4, 0.6, d) * 0.8 + smoothstep(0.35, 0.8, d) * 0.2;
           vec3 col = mix(uShade, uLit, lit);
           // the sky lights the shade a little from above
           col += uSky * (0.1 * (0.5 + 0.5 * n.y) * (1.0 - lit));
+          #ifdef BILLOWS
+            // creases between the billows sit in shade
+            col *= 0.97 + mix(0.7, 1.8, smoothstep(2.0, 9.0, vFogDepth / uBillow)) * clamp(bil.w, -0.25, 0.14);
+          #endif
           // base to top: the flat underside is a little darker and cooler
           float base = 1.0 - smoothstep(0.0, 0.42, vH);
           col = mix(col, uShade * 0.86, base * 0.5);
@@ -150,7 +288,6 @@ export class CumulusField {
           float rim = edge * edge;
           float back = pow(clamp(dot(-V, uSunDir), 0.0, 1.0), 2.0);
           col += uRim * rim * (0.1 + 0.75 * back);
-          ${CUMULUS_HOOK}
           col = cloudCap(col);
           float fog = 1.0 - exp(-uFogDensity * uFogDensity * vFogDepth * vFogDepth);
           col = mix(col, uFogColor, clamp(fog, 0.0, 1.0));
@@ -158,9 +295,10 @@ export class CumulusField {
         }
       `,
     });
+    this.fringe = opts.billows ? fringeMaterial(this.material) : null;
     const variants = opts.variants ?? 5;
     const geos: THREE.BufferGeometry[] = [];
-    for (let i = 0; i < variants; i++) geos.push(cumulusGeometry(rng, i % 2 === 0 ? 'tower' : 'bank'));
+    for (let i = 0; i < variants; i++) geos.push(cumulusGeometry(rng, i % 2 === 0 ? 'tower' : 'bank', !!opts.billows));
     // chunk along z so clouds far behind or ahead are culled
     const CHUNK = 500;
     const chunks = new Map<string, Placement[]>();
@@ -177,7 +315,7 @@ export class CumulusField {
       });
       im.instanceMatrix.needsUpdate = true;
       im.computeBoundingSphere();
-      this.group.add(im);
+      this.group.add(this.fringe ? withFringe(im, this.fringe) : im);
     }
   }
 
@@ -223,11 +361,11 @@ function lump3(x: number, y: number, z: number) {
   return l(l(l(c(0, 0, 0), c(1, 0, 0), u), l(c(0, 1, 0), c(1, 1, 0), u), v), l(l(c(0, 0, 1), c(1, 0, 1), u), l(c(0, 1, 1), c(1, 1, 1), u), v), w);
 }
 
-/** A cumulus made of merged puffs with a flat base. 'tower' is tall and heaped, 'bank' is long and low. */
-export function cumulusGeometry(rng: Rng, kind: 'tower' | 'bank') {
+/** A cumulus made of merged puffs with a flat base. 'tower' is tall and heaped, 'bank' is long and low; `fine` has enough points to show billows. */
+export function cumulusGeometry(rng: Rng, kind: 'tower' | 'bank', fine = false) {
   const puffs: THREE.BufferGeometry[] = [];
   const add = (x: number, y: number, z: number, r: number) => {
-    const g = new THREE.IcosahedronGeometry(r, 2);
+    const g = fine ? puffBall(r, 5) : new THREE.IcosahedronGeometry(r, 2);
     g.translate(x, y, z);
     puffs.push(lumpPuff(g, r));
   };
@@ -267,6 +405,8 @@ export function cumulusGeometry(rng: Rng, kind: 'tower' | 'bank') {
     cn.set([v.x, v.y, v.z], i * 3);
     ch[i] = (y - baseY) / Math.max(1, box.max.y - baseY);
   }
+  // the soft outline needs normals that fit the lumps
+  if (fine) g.computeVertexNormals();
   g.setAttribute('cloudN', new THREE.BufferAttribute(cn, 3));
   g.setAttribute('cloudH', new THREE.BufferAttribute(ch, 1));
   g.computeBoundingSphere();

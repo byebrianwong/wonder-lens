@@ -5,6 +5,7 @@ import type { Rng } from '../../engine/math';
 import type { LightPool } from '../amelie/lens';
 import type { Road, SetId } from './layout';
 import type { CatbusMount } from './mount';
+import type { Skies } from './skies';
 
 /*
  * The contract between "Catbus to Anywhere" and its scenes (sets). The scene framework is the one the
@@ -48,6 +49,8 @@ export interface SetContext {
   /** the Catbus the rider sits on: seats for passengers, where its head looks */
   mount: CatbusMount;
   fx: ScreenFx;
+  /** the clouds, stars and moon on the sky, shared by every scene (skies.ts) */
+  skies: Skies;
   /**
    * The group the ride moves along the path. When a set's update runs, it is already placed, banked and
    * bobbing for this frame, so a set can place things relative to it (Haku under the rider).
