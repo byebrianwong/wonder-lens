@@ -70,6 +70,7 @@ export function rideView(def: WorldDef, o: RideViewOptions): HTMLElement {
   const steps = Math.round((o.settle ?? 1) / STEP);
   for (let i = 1; i < steps; i++) step();
 
+  trimShaders(world);
   renderer.setScene(world.scene, rig.camera);
   // The first frame compiles every shader, which takes seconds in a software renderer.
   // Draw it after the story has rendered, so it counts against the play step's time instead.
@@ -78,6 +79,49 @@ export function rideView(def: WorldDef, o: RideViewOptions): HTMLElement {
 
   holdStage(() => { disposed = true; world.dispose(); renderer.dispose(); });
   return canvas;
+}
+
+/**
+ * Leave out of the shaders what this one picture has no use for. Compiling them is most of the work in a software
+ * renderer, and three.js gives every lit material the code for every light and for shadows. The game keeps all of it,
+ * because lights come on and things move into the shade later, and that must not compile a shader mid-ride.
+ */
+function trimShaders(world: BuiltWorld) {
+  // the light a lamp gives while it is off
+  world.scene.traverse((o) => { const l = o as THREE.PointLight; if (l.isPointLight && l.intensity === 0) l.visible = false; });
+
+  // shadows, on materials worn only by things that take none or stand outside the part of the world that has them
+  // (materials that would share a shader keep doing so: two shorter shaders take longer than one)
+  world.scene.updateMatrixWorld();
+  world.sun.shadow.camera.updateProjectionMatrix(); // (three.js does this only when it first draws the shadows)
+  world.sun.shadow.updateMatrices(world.sun);
+  const reach = world.sun.shadow.getFrustum();
+  const kinds = new Map<string, { shaded: boolean; materials: Set<THREE.Material> }>();
+  world.scene.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.material) return;
+    const shaded = o.receiveShadow && (!mesh.isMesh || reach.intersectsObject(o));
+    const im = o as THREE.InstancedMesh, skin = (o as THREE.SkinnedMesh).isSkinnedMesh;
+    for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+      if ((m as THREE.ShaderMaterial).isShaderMaterial) continue;
+      const s = m as THREE.MeshStandardMaterial;
+      const kind = [m.type, m.side, m.alphaTest > 0, m.alphaToCoverage, m.vertexColors, s.fog, s.flatShading, !!s.map, !!s.alphaMap, !!s.normalMap, !!s.emissiveMap, im.isInstancedMesh, !!im.instanceColor, skin, m.customProgramCacheKey()].join();
+      const k = kinds.get(kind) ?? { shaded: false, materials: new Set() };
+      k.shaded ||= shaded; k.materials.add(m);
+      kinds.set(kind, k);
+    }
+  });
+  const keep = new Set([...kinds.values()].filter((k) => k.shaded).flatMap((k) => [...k.materials]));
+  for (const m of new Set([...kinds.values()].flatMap((k) => [...k.materials]))) {
+    if (keep.has(m)) continue;
+    const change = m.onBeforeCompile, key = m.customProgramCacheKey();
+    m.onBeforeCompile = (shader, r) => {
+      change.call(m, shader, r);
+      shader.vertexShader = `#undef USE_SHADOWMAP\n${shader.vertexShader}`;
+      shader.fragmentShader = `#undef USE_SHADOWMAP\n${shader.fragmentShader}`;
+    };
+    m.customProgramCacheKey = () => `${key}|no shadows`;
+  }
 }
 
 /**

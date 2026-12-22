@@ -93,6 +93,7 @@ const MAIN_FRAG = /* glsl */ `
     return uMist * h * smoothstep(0.22, 0.72, n) * 1.9;
   }
 
+#ifdef CLOUD
   float gap;  // how far the march can go from the last sample before it could meet cloud, in metres
   float form; // the last sample before it was made into a density: above 0 inside the cloud, below 0 outside
   float slope; // how steeply the ray being marched climbs or falls, 0..1
@@ -133,6 +134,7 @@ const MAIN_FRAG = /* glsl */ `
     form = shape;
     return clamp(shape * 9.0, 0.0, 1.0);
   }
+#endif
 
   void main() {
     float jitter = ign(gl_FragCoord.xy);
@@ -180,7 +182,8 @@ const MAIN_FRAG = /* glsl */ `
       }
     }
 
-    if (uCloud > 0.002) {
+  #ifdef CLOUD
+    {
       // where the ray is inside the slab
       float inv = 1.0 / (abs(rd.y) < 1e-4 ? 1e-4 : rd.y);
       float a0 = (uLayer.x - ro.y) * inv, a1 = (uLayer.y - ro.y) * inv;
@@ -194,15 +197,18 @@ const MAIN_FRAG = /* glsl */ `
         slope = abs(rd.y);
         for (int i = 0; i < 64; i++) {
           if (t > t1) break;
-          vec3 p = ro + rd * t;
-          float den = cloudAt(p, t);
-          if (den > 0.0 && !inside && i > 0) {
-            // just stepped into a cloud: go back to about where its surface is, so it is not smeared over a step's length
-            float back = t - went * form / max(form - was, 1e-3) * 0.9;
-            float d2 = cloudAt(ro + rd * back, back);
-            if (d2 > 0.0) { t = back; den = d2; } else { t = mix(back, t, 0.4); den *= 0.5; }
-            p = ro + rd * t;
+          float den = 0.0, at = t;
+          // (cloudAt is long, and every place that calls it adds a copy to the compiled shader: hence the small loops)
+          for (int k = 0; k < 2; k++) {
+            float c = cloudAt(ro + rd * at, at);
+            if (k == 0) {
+              den = c;
+              if (den <= 0.0 || inside || i == 0) break;
+              // just stepped into a cloud: go back to about where its surface is, so it is not smeared over a step's length
+              at = t - went * form / max(form - was, 1e-3) * 0.9;
+            } else if (c > 0.0) { t = at; den = c; } else { t = mix(at, t, 0.4); den *= 0.5; }
           }
+          vec3 p = ro + rd * t;
           was = form;
           inside = den > 0.0;
           // short steps inside, and as long as the clear air allows outside
@@ -213,8 +219,12 @@ const MAIN_FRAG = /* glsl */ `
           if (!inside && left < n * 0.5) { float tt = max(t, 1.0); dt = max(dt, tt * (pow(max(t1 / tt, 1.0), 1.0 / left) - 1.0)); }
           if (inside) {
             float soft = fold;
-            float shade = cloudAt(p + uSunDir * 4.5, t * 2.0 + 30.0) * 4.0 + cloudAt(p + uSunDir * 13.0, -1.0) * 9.0;
-            shade += uSteps > 0.9 ? cloudAt(p + uSunDir * 1.4, t) * 1.6 : den * 1.2;
+            float shade = uSteps > 0.9 ? 0.0 : den * 1.2;
+            for (int k = uSteps > 0.9 ? 0 : 1; k < 3; k++) {
+              // how far towards the light, how much detail, and how much cloud it stands for
+              vec3 s = k == 0 ? vec3(1.4, t, 1.6) : k == 1 ? vec3(4.5, t * 2.0 + 30.0, 4.0) : vec3(13.0, -1.0, 9.0);
+              shade += cloudAt(p + uSunDir * s.x, s.y) * s.z;
+            }
             float h = clamp((p.y - uLayer.x) / (uLayer.y - uLayer.x), 0.0, 1.0);
             // light through the cloud towards the light, plus what bounces about inside it; creases get less of both
             float lit = 0.8 * exp(-shade * 0.6) + 0.26 * exp(-shade * 0.13) + 0.04;
@@ -239,6 +249,7 @@ const MAIN_FRAG = /* glsl */ `
         }
       }
     }
+  #endif
     gl_FragColor = vec4(ao, light, 1.0 - trans, isSky ? 4000.0 : -P.z);
   }
 `;
@@ -293,7 +304,9 @@ export class Atmosphere {
   sun: THREE.DirectionalLight | null = null;
   readonly output: THREE.WebGLRenderTarget;
   private raw: THREE.WebGLRenderTarget;
+  /** without a sea of cloud in it, and with: marching the cloud is most of the shader, so scenes with none do without */
   private main: THREE.ShaderMaterial;
+  private cloudy: THREE.ShaderMaterial;
   private blur: THREE.ShaderMaterial;
   private quad = new FullScreenQuad();
 
@@ -307,6 +320,10 @@ export class Atmosphere {
         uSunDir: { value: new THREE.Vector3(0, 1, 0) }, tShadow: { value: null }, uShadowMatrix: { value: new THREE.Matrix4() }, uHasShadow: { value: 0 },
         uLayer: { value: new THREE.Vector4(0, 1, 0, 0) }, uHole: { value: new THREE.Vector4(0, 0, 1, 1) }, uBanks: { value: new THREE.Vector3(0, 1, 0) }, tNoise: { value: null },
       },
+      vertexShader: VERT, fragmentShader: MAIN_FRAG, depthTest: false, depthWrite: false, toneMapped: false,
+    });
+    this.cloudy = new THREE.ShaderMaterial({
+      defines: { CLOUD: 1 }, uniforms: this.main.uniforms,
       vertexShader: VERT, fragmentShader: MAIN_FRAG, depthTest: false, depthWrite: false, toneMapped: false,
     });
     this.blur = new THREE.ShaderMaterial({
@@ -339,10 +356,23 @@ export class Atmosphere {
       u.uBanks.value.set(L.banks?.from ?? 0, L.banks?.to ?? 1, L.banks?.rise ?? 0);
     }
     const prev = r.getRenderTarget();
-    this.quad.material = this.main; r.setRenderTarget(this.raw); this.quad.render(r);
+    this.quad.material = u.uCloud.value > 0.002 ? this.cloudy : this.main; r.setRenderTarget(this.raw); this.quad.render(r);
     this.quad.material = this.blur; r.setRenderTarget(this.output); this.quad.render(r);
     r.setRenderTarget(prev);
   }
 
-  dispose() { this.raw.dispose(); this.output.dispose(); this.main.dispose(); this.blur.dispose(); this.quad.dispose(); }
+  /** Compile the shaders now, so the first mist or cloud of a ride does not hold up a frame. The sun's shadow map must exist. */
+  warm(r: THREE.WebGLRenderer) {
+    const map = this.sun?.shadow.map?.depthTexture;
+    if (!map) return; // (a shadow sampler with nothing in it is a WebGL error)
+    this.main.uniforms.tShadow.value = map;
+    const prev = r.getRenderTarget();
+    r.setRenderTarget(this.raw);
+    for (const m of [this.main, this.cloudy]) { this.quad.material = m; this.quad.render(r); }
+    r.setRenderTarget(this.output);
+    this.quad.material = this.blur; this.quad.render(r);
+    r.setRenderTarget(prev);
+  }
+
+  dispose() { this.raw.dispose(); this.output.dispose(); this.main.dispose(); this.cloudy.dispose(); this.blur.dispose(); this.quad.dispose(); }
 }

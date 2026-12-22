@@ -100,17 +100,25 @@ const BAKE_FRAG = /* glsl */ `
       if (den > 0.0 && !inside) {
         // just stepped into a cloud: go back to where its surface is, so it is not smeared over the length of a step
         float out0 = t - step0, in0 = t;
-        for (int k = 0; k < 3; k++) { float m = 0.5 * (out0 + in0); if (density(d * m, 1.0) > 0.0) in0 = m; else out0 = m; }
-        t = in0; p = d * t; den = density(p, 1.0);
+        // (density is long, and every place that calls it adds a copy to the compiled shader: hence the small loops)
+        for (int k = 0; k < 4; k++) {
+          float m = k < 3 ? 0.5 * (out0 + in0) : in0, c = density(d * m, 1.0);
+          if (k == 3) den = c; else if (c > 0.0) in0 = m; else out0 = m;
+        }
+        t = in0; p = d * t;
       }
       inside = den > 0.0;
       float dt = max(gap, FINE * (0.6 + t * 0.03)), fold = crease;
       t += dt; step0 = dt;
       if (!inside) continue;
       // how much cloud stands between here and the moon, and between here and the open sky
-      float od = 0.0;
-      for (int k = 0; k < 5 && od < 3.0; k++) { float s = 0.05 * pow(2.1, float(k)); od += density(p + uMoon * s * 1.45, k < 3 ? 1.0 : 0.0) * s; }
-      float over = density(p + vec3(0.0, 0.22, 0.0), 1.0) * 0.25 + density(p + vec3(0.0, 0.8, 0.0), 0.0) * 0.6;
+      float od = 0.0, over = 0.0;
+      for (int k = 0; k < 7; k++) {
+        if (k < 5 && od >= 3.0) continue;
+        float s = k < 5 ? 0.05 * pow(2.1, float(k)) : k == 5 ? 0.25 : 0.6;
+        float c = density(p + (k < 5 ? uMoon * s * 1.45 : vec3(0.0, k == 5 ? 0.22 : 0.8, 0.0)), k < 3 || k == 5 ? 1.0 : 0.0) * s;
+        if (k < 5) od += c; else over += c;
+      }
       float a = 1.0 - exp(-den * dt * 11.0);
       float h = clamp(level(p), 0.0, 1.0);
       // light straight through, and light that has bounced about more and more on the way

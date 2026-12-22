@@ -235,6 +235,7 @@ export class Renderer {
       }
     });
     this.precompileShadows(scene, camera);
+    if (this.fx.air.layer) this.fx.air.warm(r); // (its sea of cloud comes in mid-ride)
   }
 
   /**

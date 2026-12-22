@@ -77,8 +77,20 @@ function bellyShape(W: number, bellyTop: number, bellyBottom: number) {
   return mask;
 }
 
+interface SkinOpts { fur: number; belly: number | null; chevrons: boolean; seed: number; w: number; bellyTop: number; bellyBottom: number; chevronRows: Array<{ polar: number; around: number[] }> }
+
+/** One picture for each kind of Totoro: a world can have the same one in several scenes, and painting it takes a while. */
+const skins = new Map<string, THREE.Texture>();
+function totoroSkin(o: SkinOpts) {
+  const key = JSON.stringify(o), had = skins.get(key);
+  if (had) return had;
+  const skin = paintSkin(o);
+  skins.set(key, skin);
+  return skin;
+}
+
 /** Fur with the cream belly and chevrons painted on, for the sculpted body (sphere UVs). */
-function totoroSkin(o: { fur: number; belly: number | null; chevrons: boolean; seed: number; w: number; bellyTop: number; bellyBottom: number; chevronRows: Array<{ polar: number; around: number[] }> }) {
+function paintSkin(o: SkinOpts) {
   const W = o.w;
   const p = sphereFur(o.fur, o.seed, { w: W, contrast: 1 });
   if (o.belly !== null) {
