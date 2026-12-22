@@ -70,6 +70,7 @@ export function rideView(def: WorldDef, o: RideViewOptions): HTMLElement {
   const steps = Math.round((o.settle ?? 1) / STEP);
   for (let i = 1; i < steps; i++) step();
 
+  trimScenery(world, rig.camera);
   trimCasters(world, rig.camera);
   trimShaders(world);
   renderer.setScene(world.scene, rig.camera);
@@ -80,6 +81,51 @@ export function rideView(def: WorldDef, o: RideViewOptions): HTMLElement {
 
   holdStage(() => { disposed = true; world.dispose(); renderer.dispose(); });
   return canvas;
+}
+
+/** What the camera can see, and the way the sun's light falls. */
+function sight(world: BuiltWorld, camera: THREE.Camera) {
+  world.scene.updateMatrixWorld();
+  camera.updateMatrixWorld();
+  const view = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+  const down = world.sun.target.getWorldPosition(new THREE.Vector3()).sub(world.sun.getWorldPosition(new THREE.Vector3())).normalize();
+  return { view, down };
+}
+
+/**
+ * Leave out what this one picture cannot show: grass blades out of view, and copies in an instanced mesh (trees, plants)
+ * that are out of view and whose shadow falls out of view too. three.js draws an instanced mesh as a whole, and the
+ * shadow map holds everything round the rider, so many of the leaves drawn in a wood are behind the camera.
+ */
+function trimScenery(world: BuiltWorld, camera: THREE.PerspectiveCamera) {
+  const { view, down } = sight(world, camera);
+  const ball = new THREE.Sphere(), at = new THREE.Matrix4(), tint = new THREE.Color();
+  // outside one side of the view, and its shadow does not head back towards that side
+  const unseen = (shadow: boolean) => view.planes.some((p) => p.distanceToPoint(ball.center) < -ball.radius && !(shadow && p.normal.dot(down) > 0));
+  world.scene.traverseVisible((o) => {
+    (o.userData.still as ((c: THREE.Camera) => void) | undefined)?.(camera);
+    const mesh = o as THREE.InstancedMesh;
+    // (one that is never culled, or has a shader of its own, may draw outside its bounds)
+    if (!mesh.isInstancedMesh || !mesh.frustumCulled || (mesh.material as THREE.ShaderMaterial).isShaderMaterial || Object.values(mesh.geometry.attributes).some((a) => (a as THREE.InstancedBufferAttribute).isInstancedBufferAttribute)) return;
+    if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
+    let n = 0;
+    for (let i = 0; i < mesh.count; i++) {
+      mesh.getMatrixAt(i, at);
+      ball.copy(mesh.geometry.boundingSphere!).applyMatrix4(at).applyMatrix4(mesh.matrixWorld);
+      ball.radius = ball.radius * 1.1 + 0.5; // (for wind, and the soft edge of a shadow)
+      if (unseen(mesh.castShadow)) continue;
+      if (n !== i) {
+        mesh.setMatrixAt(n, at);
+        if (mesh.instanceColor) { mesh.getColorAt(i, tint); mesh.setColorAt(n, tint); }
+      }
+      n++;
+    }
+    if (n === mesh.count) return;
+    mesh.count = n;
+    if (!n) mesh.visible = false;
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  });
 }
 
 /**
@@ -102,39 +148,23 @@ function bakeSky(world: BuiltWorld, renderer: Renderer, camera: THREE.Camera) {
 }
 
 /**
- * Cast only the shadows that can fall inside the picture. An object is left out when it stands wholly outside one side
- * of the camera's view and the light leads no nearer to that side. (On the tree top, the crown's dome is behind the
- * camera and casts backwards; its shadow alone took over a second to draw.)
+ * Cast only the shadows that can fall inside the picture. A caster is left out when all of it stands outside one side of
+ * the view and the light leads no nearer to that side. (On the tree top, the crown's dome is behind the camera and casts
+ * backwards; its shadow alone took over a second to draw.) `trimScenery` does the same for the copies in instanced meshes.
  */
 function trimCasters(world: BuiltWorld, camera: THREE.Camera) {
-  world.scene.updateMatrixWorld();
-  camera.updateMatrixWorld();
-  const view = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
-  const along = world.sun.target.getWorldPosition(new THREE.Vector3()).sub(world.sun.getWorldPosition(new THREE.Vector3()));
-  const sides = view.planes.filter((p) => p.normal.dot(along) <= 0);
-  const v = new THREE.Vector3(), m = new THREE.Matrix4();
+  const { view, down } = sight(world, camera);
+  const sides = view.planes.filter((p) => p.normal.dot(down) <= 0);
+  const v = new THREE.Vector3();
   world.scene.traverse((o) => {
-    const mesh = o as THREE.InstancedMesh;
-    if (!mesh.isMesh || !mesh.castShadow || !mesh.frustumCulled || (o as THREE.SkinnedMesh).isSkinnedMesh) return;
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh || !mesh.castShadow || !mesh.frustumCulled || (o as THREE.InstancedMesh).isInstancedMesh || (o as THREE.SkinnedMesh).isSkinnedMesh) return;
+    const at = mesh.geometry.attributes.position;
     let outside = sides;
-    const stays = () => (outside = outside.filter((p) => p.distanceToPoint(v) < 0)).length > 0;
-    if (mesh.isInstancedMesh) {
-      mesh.geometry.computeBoundingBox();
-      const { min, max } = mesh.geometry.boundingBox!;
-      for (let i = 0; i < mesh.count; i++) {
-        mesh.getMatrixAt(i, m);
-        m.premultiply(mesh.matrixWorld);
-        for (let c = 0; c < 8; c++) {
-          v.set(c & 1 ? max.x : min.x, c & 2 ? max.y : min.y, c & 4 ? max.z : min.z).applyMatrix4(m);
-          if (!stays()) return;
-        }
-      }
-    } else {
-      const at = mesh.geometry.attributes.position;
-      for (let i = 0; i < at.count; i++) {
-        v.fromBufferAttribute(at, i).applyMatrix4(mesh.matrixWorld);
-        if (!stays()) return;
-      }
+    for (let i = 0; i < at.count; i++) {
+      v.fromBufferAttribute(at, i).applyMatrix4(mesh.matrixWorld);
+      outside = outside.filter((p) => p.distanceToPoint(v) < 0);
+      if (!outside.length) return;
     }
     mesh.castShadow = false;
   });

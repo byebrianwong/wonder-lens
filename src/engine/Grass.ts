@@ -40,6 +40,11 @@ uniform sampler2D uColorMap; uniform sampler2D uParamMap; uniform vec4 uMapInfo;
 uniform float uTime; uniform vec2 uWind; uniform float uTile; uniform float uCount;
 uniform vec4 uBlade; uniform vec2 uLod;
 varying float vGrassTip;
+#ifdef BLADE_LIST
+  attribute uint bladeId; // (see GrassField.still)
+#else
+  #define bladeId uint(gl_InstanceID)
+#endif
 uint gHash(uint x) { x ^= x >> 16; x *= 0x7feb352du; x ^= x >> 15; x *= 0x846ca68bu; x ^= x >> 16; return x; }
 float gRand(inout uint s) { s = gHash(s); return float(s & 0x00ffffffu) / 16777216.0; }
 float gHashF(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -63,8 +68,8 @@ const GRASS_VERTEX = /* glsl */ `
   // ---- one grass blade, placed from the instance id ----
   vec3 tileOrigin = modelMatrix[3].xyz;
   ivec2 tileIx = ivec2(floor(tileOrigin.xz / uTile + 0.5));
-  uint gs = gHash(uint(gl_InstanceID) ^ gHash(uint(tileIx.x + 65536) * 73856093u ^ uint(tileIx.y + 65536) * 19349663u));
-  float gRank = float(gl_InstanceID) / uCount;
+  uint gs = gHash(bladeId ^ gHash(uint(tileIx.x + 65536) * 73856093u ^ uint(tileIx.y + 65536) * 19349663u));
+  float gRank = float(bladeId) / uCount;
   vec2 gRoot = tileOrigin.xz + vec2(gRand(gs), gRand(gs)) * uTile;
   vec2 gUv = (gRoot - uMapInfo.xy) * uMapInfo.zw;
   vec4 gCol = texture(uColorMap, gUv);
@@ -110,8 +115,8 @@ const GRASS_VERTEX = /* glsl */ `
 const GRASS_VERTEX_LUSH = /* glsl */ `
   vec3 tileOrigin = modelMatrix[3].xyz;
   ivec2 tileIx = ivec2(floor(tileOrigin.xz / uTile + 0.5));
-  uint gs = gHash(uint(gl_InstanceID) ^ gHash(uint(tileIx.x + 65536) * 73856093u ^ uint(tileIx.y + 65536) * 19349663u));
-  float gRank = float(gl_InstanceID) / uCount;
+  uint gs = gHash(bladeId ^ gHash(uint(tileIx.x + 65536) * 73856093u ^ uint(tileIx.y + 65536) * 19349663u));
+  float gRank = float(bladeId) / uCount;
   vec2 gRoot = tileOrigin.xz + vec2(gRand(gs), gRand(gs)) * uTile;
   // the clump this blade belongs to: the nearest of a jittered grid of points
   vec2 gCell = gRoot / 0.62; vec2 gBase = floor(gCell);
@@ -145,6 +150,7 @@ const GRASS_VERTEX_LUSH = /* glsl */ `
   float gT = position.y;
   // never thinner than about a pixel, so far blades neither shimmer nor vanish
   float gW = uBlade.z * mix(0.7, 1.35, gRand(gs)) * (1.0 + gDist * 0.085);
+  gW *= smoothstep(0.0, 0.03, gH); // (a blade thinned out to no height is a point, which draws nothing, and not a sliver)
   float gBL = min(dot(gBend, gBend), 1.0);
   vec3 gLocal;
   gLocal.xz = gSide * position.x * gW * (1.0 - gT * gT * 0.96) + gBend * gH * gT * gT * 0.9;
@@ -169,11 +175,14 @@ const GRASS_LIGHT_LUSH = /* glsl */ `
     float nl = dot(geometryNormal, directLight.direction);
     vec3 albedo = BRDF_Lambert(material.diffuseColor);
     reflectedLight.directDiffuse += directLight.color * albedo * clamp((nl + 0.25) / 1.25, 0.0, 1.0);
-    float through = pow(clamp(dot(-geometryViewDir, directLight.direction), 0.0, 1.0), 4.0) * vGrassTip * vGrassTip;
+    // Multisampling lights a pixel by its middle even if a thin blade covers only its edge. There the height along the
+    // blade runs on past the blade's ends, and squared it made single pixels glow like lamps
+    float tip = clamp(vGrassTip, 0.0, 1.0);
+    float through = pow(clamp(dot(-geometryViewDir, directLight.direction), 0.0, 1.0), 4.0) * tip * tip;
     reflectedLight.directDiffuse += directLight.color * albedo * vec3(1.15, 1.25, 0.6) * through * 1.7;
     vec3 h = normalize(directLight.direction + geometryViewDir);
     float sheen = pow(clamp(dot(geometryNormal, h), 0.0, 1.0), 22.0) * (0.25 + 0.75 * pow(1.0 - clamp(dot(geometryViewDir, h), 0.0, 1.0), 2.0));
-    reflectedLight.directDiffuse += directLight.color * sheen * vGrassTip * 0.05;
+    reflectedLight.directDiffuse += directLight.color * sheen * tip * 0.05;
   }
   #undef RE_Direct
   #define RE_Direct RE_Direct_Grass
@@ -200,6 +209,8 @@ export class GrassField {
   private textures: THREE.Texture[] = [];
 
   constructor(opts: GrassOptions) {
+    // (only the lush field: in the other one, blades with no height still leave a stray pixel here and there)
+    if (opts.lush) this.group.userData.still = (camera: THREE.Camera) => this.still(camera);
     this.o = { res: 1, tile: 16, radius: 100, bladesPerM2: 28, bladeHeight: [0.45, 1.0], bladeWidth: 0.1, wind: [0.35, -0.12], lush: false, ...opts };
     const o = this.o;
     const res = o.res;
@@ -286,7 +297,7 @@ export class GrassField {
             reflectedLight.directDiffuse += directionalLights[0].color * diffuseColor.rgb * gBack * vGrassTip * vGrassTip * 0.35;
           #endif`);
     };
-    material.customProgramCacheKey = () => (o.lush ? 'grass-lush-v1' : 'grass-v1');
+    material.customProgramCacheKey = () => (o.lush ? 'grass-lush-v2' : 'grass-v1');
     this.material = material;
 
     // one blade: a tapered strip with a few segments and a pointed tip; distant tiles use a two-segment blade
@@ -358,6 +369,43 @@ export class GrassField {
         m.visible = true;
       }
     }
+  }
+
+  /**
+   * For one still picture: draw only the blades that can be in it. A tile is drawn as a whole, so more than half of
+   * the blades the shader works out are out of view, or are thinned out at their distance. Call it after `update`,
+   * which must not run again.
+   */
+  still(camera: THREE.Camera) {
+    const o = this.o, T = o.tile, u = this.uniforms;
+    const view = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    const { data, width: W, height: H } = u.uColorMap.value.image as { data: Uint8Array; width: number; height: number };
+    const lod = u.uLod.value as THREE.Vector2, eye = camera.position;
+    const ball = new THREE.Sphere(new THREE.Vector3(), 1 + o.bladeHeight[1] * 3); // (as far as the tallest blade can stand or lean out)
+    // the shader's own random numbers, for the two that place a blade in its tile
+    const hash = (x: number) => { x ^= x >>> 16; x = Math.imul(x, 0x7feb352d); x ^= x >>> 15; x = Math.imul(x, 0x846ca68b); return x ^ (x >>> 16); };
+    const part = (x: number) => ((x & 0xffffff) / 16777216) * T;
+    this.material.defines = { BLADE_LIST: '' };
+    this.tiles.forEach((m, k) => {
+      const g = this.geos[k], ids: number[] = [];
+      if (!m.visible) return;
+      const tile = hash(Math.imul(Math.round(m.position.x / T) + 65536, 73856093) ^ Math.imul(Math.round(m.position.z / T) + 65536, 19349663));
+      for (let i = 0; i < g.instanceCount; i++) {
+        const a = hash(hash(i ^ tile)), x = m.position.x + part(a), z = m.position.z + part(hash(a));
+        const d = Math.max(0, Math.hypot(x - eye.x, z - eye.z) - 0.5); // (a clump draws its blades in a little)
+        if (d > o.radius) continue;
+        // the densest of the map's texels it may read (past the map's edge, those at the edge)
+        const c = THREE.MathUtils.clamp(Math.floor((x - o.xMin) / o.res), 0, W - 1), r = THREE.MathUtils.clamp(Math.floor((z - o.zMin) / o.res), 0, H - 1);
+        let most = 0;
+        for (let q = Math.max(0, r - 1); q <= Math.min(H - 1, r + 1); q++) for (let p = Math.max(0, c - 1); p <= Math.min(W - 1, c + 1); p++) most = Math.max(most, data[(q * W + p) * 4 + 3]);
+        if (i / this.maxCount > (most / 255) * (1 + (lod.y - 1) * THREE.MathUtils.smoothstep(d, lod.x, o.radius * 0.6))) continue;
+        ball.center.set(x, o.heights.sample(x, z), z);
+        if (view.intersectsSphere(ball)) ids.push(i);
+      }
+      g.setAttribute('bladeId', new THREE.InstancedBufferAttribute(new Uint32Array(ids), 1));
+      g.instanceCount = ids.length;
+      m.visible = ids.length > 0;
+    });
   }
 
   dispose() {
