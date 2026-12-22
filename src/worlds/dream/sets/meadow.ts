@@ -105,7 +105,7 @@ export function buildMeadow(ctx: SetContext): BuiltSet {
   const ground = (x: number, z: number) => grid.sample(x, z);
 
   const cLush = new THREE.Color(0x4f8f36), cLight = new THREE.Color(0x8cbc4c), cGold = new THREE.Color(0xb8b450), cCool = new THREE.Color(0x3a7a58);
-  const cHill = new THREE.Color(0x3a663a), cRock = new THREE.Color(0x8a8070), cShore = new THREE.Color(0xb8aa88), cBed = new THREE.Color(0x5a6a48), cDeep = new THREE.Color(0x24363a);
+  const cHill = new THREE.Color(0x5c8c46), cRock = new THREE.Color(0x8a8070), cShore = new THREE.Color(0xb8aa88), cBed = new THREE.Color(0x5a6a48), cDeep = new THREE.Color(0x24363a);
   const meadowColour = (x: number, z: number, out: THREE.Color) => {
     out.copy(cLush).lerp(cLight, smoothstep(0.3, 0.75, fbm(x * 0.016, z * 0.016, 3)));
     out.lerp(cGold, 0.45 * smoothstep(0.55, 0.85, fbm(x * 0.01 + 7, z * 0.01, 2)));
@@ -133,17 +133,10 @@ export function buildMeadow(ctx: SetContext): BuiltSet {
   const mountains = buildMountains(sunDir);
   outside.add(mountains.group);
   const cloudPl: Placement[] = [
-    // the cloud the Catbus comes down out of
+    // the cloud the Catbus comes down out of (the ones in the sky are in skies.ts)
     { x: -4, y: 13, z: -1500, scale: 1.9, rot: 0.2 }, { x: 16, y: 16, z: -1488, scale: 1.7, rot: 2.6 }, { x: -22, y: 18, z: -1508, scale: 1.6, rot: 1.1 },
   ];
-  {
-    const crng = new Rng(1749);
-    for (let i = 0; i < (low ? 12 : 20); i++) {
-      const a = crng.range(0, TAU), r = crng.range(170, 400);
-      cloudPl.push({ x: Math.sin(a) * r, y: crng.range(70, 140), z: -1680 + Math.cos(a) * r, scale: crng.range(2.4, 4.6), rot: crng.range(0, TAU) });
-    }
-  }
-  const clouds = new CumulusField(new Rng(1751), cloudPl);
+  const clouds = new CumulusField(new Rng(1751), cloudPl, { billows: 8 });
   outside.add(clouds.group);
   const lake = new MirrorLake(grid, sky, mountains);
   const lakeMesh = new THREE.Mesh(new THREE.PlaneGeometry(285, 106).rotateX(-Math.PI / 2), lake.material);
@@ -156,7 +149,7 @@ export function buildMeadow(ctx: SetContext): BuiltSet {
   const hutDist = (x: number, z: number) => Math.hypot(x - HUT.x, z - HUT.z);
   const grass = new GrassField({
     heights: grid, xMin: -160, xMax: 160, zMin: -1800, zMax: -1505, res: 1,
-    bladesPerM2: low ? 14 : 28, radius: low ? 70 : 100,
+    lush: true, tile: 17, bladesPerM2: low ? 20 : 42, radius: low ? 60 : 84, bladeWidth: 0.036, bladeHeight: [0.42, 0.95],
     rowRange: (z) => { const x = road.at(z).x; return [x - 130, x + 130]; },
     sample: (x, z, out) => {
       const y = ground(x, z), L = lakeInfo(x, z);
@@ -297,11 +290,11 @@ export function buildMeadow(ctx: SetContext): BuiltSet {
     if (r < 0.82 || ground(x, z) < 3 || grid.slope(x, z) > 0.55) continue;
     conifers.push({ x, y: ground(x, z) - 0.3, z, scale: trng.range(2.0, 3.4), rot: trng.range(0, TAU) });
   }
-  const meadowTrees = { trunk: 0x5a4030, leaves: [0x4f8a3a, 0x5f9a42, 0x3f7a34, 0x6aa04a] };
+  const meadowTrees = { trunk: 0x5a4030, leaves: [0x69b44e, 0x7dc958, 0x54a046, 0x8bd062], fine: true };
   outside.add(fluffyForest({ shape: 'round', ...meadowTrees }, near, trng, { castShadow: true, variants: 3 }));
   outside.add(fluffyForest({ shape: 'broad', ...meadowTrees }, broad, trng, { castShadow: true, variants: 1 }));
-  outside.add(fluffyForest({ shape: 'poplar', trunk: 0x5a4a38, leaves: [0x5a8a3a, 0x4a7a34] }, poplars, trng, { castShadow: true, variants: 2 }));
-  outside.add(fluffyForest({ shape: 'conifer', trunk: 0x4a3426, leaves: [0x2f5a3a, 0x3a6a44, 0x28503a] }, conifers, trng, { castShadow: false, variants: 2 }));
+  outside.add(fluffyForest({ shape: 'poplar', trunk: 0x5a4a38, leaves: [0x77b44e, 0x62a046], fine: true }, poplars, trng, { castShadow: true, variants: 2 }));
+  outside.add(fluffyForest({ shape: 'conifer', trunk: 0x4a3426, leaves: [0x40774e, 0x4e8b5b, 0x376a4e], fine: true }, conifers, trng, { castShadow: false, variants: 2 }));
   // rocks: rounded, mossy boulders along the shore and in the grass, bigger ones on the hills (one mesh)
   {
     const pl: Array<{ x: number; z: number; scale: number; rot: number }> = [];

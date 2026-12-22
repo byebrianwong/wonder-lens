@@ -552,8 +552,8 @@ export function fluffyForest(style: FluffyStyle, placements: Placement[], rng: R
 }
 
 /** One large hand-placed tree (a landmark), built from explicit blobs. */
-export function fluffyTree(blobs: Blob[], leafColor: THREE.ColorRepresentation, rng: Rng, opts: { density?: number; cardScale?: number } = {}) {
-  const { material, depth } = foliageMaterial();
+export function fluffyTree(blobs: Blob[], leafColor: THREE.ColorRepresentation, rng: Rng, opts: { density?: number; cardScale?: number; fine?: boolean } = {}) {
+  const { material, depth } = foliageMaterial(false, opts.fine);
   const geo = canopyGeometry(blobs, rng, opts);
   const col = new THREE.Color(leafColor);
   const colors = geo.attributes.color as THREE.BufferAttribute;

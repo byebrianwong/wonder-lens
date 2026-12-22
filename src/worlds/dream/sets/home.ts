@@ -82,7 +82,7 @@ export function buildHome(ctx: SetContext): BuiltSet {
   const mistPatches: Array<{ x: number; z: number; w: number; d: number; y: number; opacity: number }> = [];
   for (const b of [...PADDIES_BACK, PADDIES_FRONT_LEFT]) {
     const cx = (b.x0 + b.x1) / 2, cz = (b.z0 + b.z1) / 2 + oz, w = b.x1 - b.x0 + 30, d = b.z1 - b.z0 + 30;
-    mistPatches.push({ x: cx, z: cz, w, d, y: 0.7, opacity: 0.42 }, { x: cx + 6, z: cz - 5, w: w * 0.85, d: d * 0.85, y: 1.8, opacity: 0.26 });
+    mistPatches.push({ x: cx, z: cz, w, d, y: 0.7, opacity: 0.2 }, { x: cx + 6, z: cz - 5, w: w * 0.85, d: d * 0.85, y: 1.8, opacity: 0.13 });
   }
   // and far out over the valley and round the foot of the hill
   mistPatches.push({ x: -120, z: -2700, w: 260, d: 300, y: 2.5, opacity: 0.32 }, { x: 160, z: -2560, w: 200, d: 260, y: 1.6, opacity: 0.3 }, { x: 40, z: -2900, w: 420, d: 180, y: 9, opacity: 0.3 });

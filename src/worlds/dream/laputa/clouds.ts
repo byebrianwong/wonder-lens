@@ -1,15 +1,14 @@
 import * as THREE from 'three';
 import { CumulusField } from '../../../engine/Clouds';
-import type { Placement } from '../../../engine/Builders';
-import { Rng, TAU, fbm, smoothstep } from '../../../engine/math';
+import type { CloudLayer } from '../../../engine/Atmosphere';
+import { type Rng, fbm, smoothstep } from '../../../engine/math';
 import { NEST } from '../layout';
 import { CX, CZ } from './parts';
 
 /*
  * The floor of the calm eye: a sea of sunlit cloud far below the island (about y -40) that fills the eye
- * out to the storm wall, plus a few cumulus heaps rising out of it and some small clouds drifting at the
- * island's own height. They all use the engine's cumulus shader; the set feeds it this scene's fixed
- * morning light each frame.
+ * out to the storm wall. What is seen is a slab of volumetric cloud (`EYE_SEA`) over a heaped mesh; the wall itself is
+ * a picture of the sky (skies.ts).
  */
 
 export const CLOUD_Y = -44;
@@ -68,24 +67,19 @@ const MORNING = {
   sunColor: { value: new THREE.Color(0xfff0d8) },
 };
 
+/**
+ * The volumetric cloud the floor is drawn with (engine/Atmosphere.ts), open under the island so its crystal hangs
+ * clear. The mesh of the floor lies lower down, as its backing.
+ */
+export const EYE_SEA: CloudLayer = {
+  bottom: -84, top: -14, hole: { x: CX, z: CZ, rx: 58, rz: 58 }, fade: 500,
+  shade: new THREE.Color(0.36, 0.46, 0.66), gain: 2.2,
+};
+
 export function eyeClouds(rng: Rng, lowDetail: boolean) {
-  // heaps rising out of the floor, and a few small clouds at the island's height, kept off the ride's path
-  const pl: Placement[] = [];
-  for (let i = 0; i < (lowDetail ? 8 : 12); i++) {
-    const a = rng.range(0, TAU), d = rng.range(60, NEST.inner - 10);
-    const x = CX + Math.cos(a) * d, z = CZ + Math.sin(a) * d;
-    pl.push({ x, y: cloudTop(x, z) - 6, z, scale: rng.range(1.6, 2.8), rot: rng.range(0, TAU) });
-  }
-  for (let i = 0, tries = 0; i < (lowDetail ? 3 : 5) && tries < 60; tries++) {
-    const a = rng.range(0, TAU), d = rng.range(100, NEST.inner - 12);
-    const x = CX + Math.cos(a) * d, z = CZ + Math.sin(a) * d;
-    // the glide in (x near 0, z > -1300) and the fall out (x near 0, z < -1440) stay clear
-    if (Math.abs(x) < 45 && (z > -1310 || z < -1430)) continue;
-    pl.push({ x, y: rng.range(8, 70), z, scale: rng.range(0.7, 1.2), rot: rng.range(0, TAU) });
-    i++;
-  }
-  const field = new CumulusField(rng, pl, { variants: 4 });
+  const field = new CumulusField(rng, []);
   const floor = new THREE.Mesh(floorGeometry(NEST.inner + 14, lowDetail ? 7 : 4.5), field.material);
+  floor.position.y = -26;
   field.group.add(floor);
   return {
     group: field.group,

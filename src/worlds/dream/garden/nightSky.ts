@@ -27,6 +27,11 @@ const BAKE_FRAG = /* glsl */ `
   vec4 noise(vec3 p) { return textureLod(tNoise, p, 0.0); }
   float base(vec3 p) { return noise(p).r; }
   // height above the ground, 0 at the foot of the clouds and 1 at the highest top
+  #ifndef RING
+  #define RING vec2(8.0, 23.0)
+  #define COVER 0.0
+  #define SEED vec3(0.0)
+  #endif
   float level(vec3 p) { return (length(p + vec3(0.0, R0, 0.0)) - R0 - BASE) / (TOPS - BASE); }
   float gap; // how far outside a cloud the last sample was, roughly in km
   float crease; // how deep in a crease between two billows it was, 0..1
@@ -38,9 +43,9 @@ const BAKE_FRAG = /* glsl */ `
     if (h < 0.0 || h > 1.0) return 0.0;
     // where clouds stand: heaps in a wide ring round the valley, with clear sky overhead, and low ones under the moon
     float r = length(p.xz);
-    float knots = noise(vec3(p.zx * 0.041 + 0.12, 0.13)).r;
-    float cover = noise(vec3(p.xz * 0.0135 + 0.37, 0.77)).r * 0.66 + knots * 0.34;
-    cover -= 0.55 * (1.0 - smoothstep(8.0, 23.0, r)) - 0.06 * smoothstep(20.0, 45.0, r);
+    float knots = noise(vec3(p.zx * 0.041 + 0.12, 0.13) + SEED).r;
+    float cover = noise(vec3(p.xz * 0.0135 + 0.37, 0.77) + SEED).r * 0.66 + knots * 0.34 + COVER;
+    cover -= 0.55 * (1.0 - smoothstep(RING.x, RING.y, r)) - 0.06 * smoothstep(20.0, 45.0, r);
     float tower = smoothstep(0.36, 0.72, cover);
     float under = smoothstep(0.86, 0.99, dot(p.xz, normalize(uMoon.xz)) / max(r, 0.01));
     float top = mix(0.16, 1.0, tower * tower) * mix(0.62, 1.0, smoothstep(0.38, 0.6, knots)) * (1.0 - 0.62 * under);
@@ -185,14 +190,14 @@ const STAR_FRAG = /* glsl */ `
 `;
 
 const CLOUD_FRAG = /* glsl */ `
-  uniform sampler2D tClouds; uniform highp sampler3D tNoise; uniform vec3 uMoonCol; uniform vec3 uAmb; uniform vec3 uHaze; uniform float uAmount; uniform float uDrift; uniform vec2 uTexel; varying vec3 vDir;
+  uniform sampler2D tClouds; uniform highp sampler3D tNoise; uniform vec3 uMoonCol; uniform vec3 uAmb; uniform vec3 uHaze; uniform float uAmount; uniform float uDrift; uniform vec2 uTexel; uniform vec2 uTurn; uniform vec2 uCap; varying vec3 vDir;
   void main() {
     vec3 d = normalize(vDir);
     if (d.y < 0.0) discard;
     float el = asin(clamp(d.y, 0.0, 1.0));
     // where the picture is coarser than the screen, a ragged shift of a texel or two gives its edges finer wisps
     vec2 rag = texture(tNoise, d * 9.0).rg + 0.6 * texture(tNoise, d * 23.0 + 0.3).rg - 0.8;
-    vec2 at = vec2(atan(d.x, -d.z) / 6.2831853 + 0.5 + uDrift, pow(el / ${TOP.toFixed(2)}, 1.0 / 1.5)) + rag * uTexel * 2.2;
+    vec2 at = vec2((atan(d.x, -d.z) - uTurn.x) * uTurn.y / 6.2831853 + 0.5 + uDrift, pow(el / ${TOP.toFixed(2)}, 1.0 / 1.5)) + rag * uTexel * 2.2;
     vec4 c = texture2D(tClouds, vec2(fract(at.x), clamp(at.y, 0.0, 1.0)));
     c.rga *= 1.0 - smoothstep(${(TOP - 0.3).toFixed(2)}, ${TOP.toFixed(2)}, el);
     if (c.a < 0.004) discard;
@@ -200,25 +205,72 @@ const CLOUD_FRAG = /* glsl */ `
     col = mix(uHaze * c.a, col, clamp(c.b, 0.0, 1.0));
     // stay under the bloom threshold
     float l = max(col.r, max(col.g, col.b));
-    col *= l > 0.6 ? (0.6 + 0.3 * (1.0 - exp(-(l - 0.6) / 0.3))) / l : 1.0;
+    col *= l > uCap.x ? (uCap.x + uCap.y * (1.0 - exp(-(l - uCap.x) / uCap.y))) / l : 1.0;
     gl_FragColor = vec4(col, c.a) * uAmount;
   }
 `;
 
+/**
+ * GLSL for water that mirrors the clouds: `skyPicture(dir)` gives what the picture shows in a direction (colour times
+ * cover, and the cover). Use it with a sky's `picture` uniforms.
+ */
+export const GLSL_SKY_PICTURE = /* glsl */ `
+  uniform sampler2D tPicture; uniform vec3 uPicSun; uniform vec3 uPicSky; uniform vec3 uPicHaze; uniform vec2 uPicTurn; uniform vec2 uPicCap; uniform float uPicDrift; uniform float uPicAmount;
+  vec4 skyPicture(vec3 d) {
+    float el = asin(clamp(d.y, 0.0, 1.0));
+    vec2 at = vec2((atan(d.x, -d.z) - uPicTurn.x) * uPicTurn.y / 6.2831853 + 0.5 + uPicDrift, pow(el / ${TOP.toFixed(2)}, 1.0 / 1.5));
+    vec4 c = textureLod(tPicture, vec2(fract(at.x), clamp(at.y, 0.0, 1.0)), 0.0);
+    c.rga *= 1.0 - smoothstep(${(TOP - 0.3).toFixed(2)}, ${TOP.toFixed(2)}, el);
+    vec3 col = mix(uPicHaze * c.a, uPicSun * c.r + uPicSky * c.g, clamp(c.b, 0.0, 1.0));
+    float l = max(col.r, max(col.g, col.b));
+    col *= l > uPicCap.x ? (uPicCap.x + uPicCap.y * (1.0 - exp(-(l - uPicCap.x) / uPicCap.y))) / l : 1.0;
+    return vec4(col, c.a) * uPicAmount;
+  }
+`;
+
+const WHITE = new THREE.Color(1, 1, 1);
+
 export interface NightSky {
   group: THREE.Group;
+  /** the uniforms `GLSL_SKY_PICTURE` needs; they follow this sky by themselves */
+  picture: Record<string, THREE.IUniform>;
+  /** how wide the picture is in pixels; 0 until it is begun */
+  readonly width: number;
+  /**
+   * Draws the next strip of the picture ahead of time, so the sky does not hold up the frame it first shows in. The first call
+   * also compiles its shaders. True once the picture is complete.
+   */
+  prepare(r: THREE.WebGLRenderer, width: number): boolean;
   /** fades the whole sky, 0..1 */
   opacity: number;
+  /**
+   * Turns the whole picture so the light it was made for comes from `dir`, and with `flip` mirrors it about that
+   * direction, so one picture can stand over several scenes without looking like the same sky.
+   */
+  face(dir: THREE.Vector3, flip?: boolean): void;
+  /** how much of the sun's or moon's light, and of the sky's, the clouds show; the brightness they level off at; and how far
+   *  their shade goes from the sky's blue to white (0..1) */
+  gain: { sun: number; sky: number; knee: number; over: number; white: number };
   /** `sky` colours come from the world's sky dome each frame */
   update(t: number, camPos: THREE.Vector3, sky: { midColor: { value: THREE.Color }; topColor: { value: THREE.Color }; sunColor: { value: THREE.Color }; sunDir: { value: THREE.Vector3 } }, haze: THREE.Color): void;
 }
 
+/** Where the clouds stand, when it is not the garden's sky. */
+export interface CloudLook {
+  /** clear sky overhead: none nearer than the first (km), as many as there will be from the second on */
+  ring: [number, number];
+  /** more (above 0) or fewer (below 0) of them, about -0.2 to 0.2 */
+  cover: number;
+  /** another arrangement */
+  seed: number;
+}
+
 /**
- * `moon` is the direction the clouds are lit from. `width` is the size of the cloud picture; left out, it depends on
+ * `moon` is the direction the clouds are lit from (the sun, for a day sky: leave the `stars` out). `width` is the size of the cloud picture; left out, it depends on
  * how fast the machine is: a full-HD screen shows about 4800 pixels to the whole circle, and a zoomed view more.
- * `still` draws only the parts of the sky the camera has looked at, for a single picture from a slow renderer.
+ * `most` caps that size, to spare memory. `still` draws only the parts of the sky the camera has looked at, for a single picture from a slow renderer.
  */
-export function buildNightSky(moon: THREE.Vector3, o: { width?: number; still?: boolean } = {}): NightSky {
+export function buildNightSky(moon: THREE.Vector3, o: { width?: number; most?: number; still?: boolean; stars?: boolean; look?: CloudLook } = {}): NightSky {
   const group = new THREE.Group();
   const target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false, wrapS: THREE.RepeatWrapping, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
   const noise = cloudNoiseTexture();
@@ -226,6 +278,7 @@ export function buildNightSky(moon: THREE.Vector3, o: { width?: number; still?: 
   const starU = { uTime: { value: 0 }, uMoon: { value: moon.clone() }, uAmount: { value: 1 }, tNoise: { value: noise } };
   const cloudU = {
     tClouds: { value: target.texture }, tNoise: { value: noise }, uMoonCol: { value: new THREE.Color() }, uAmb: { value: new THREE.Color() }, uHaze: { value: new THREE.Color() }, uAmount: { value: 1 }, uDrift: { value: 0 }, uTexel: { value: new THREE.Vector2() },
+    uTurn: { value: new THREE.Vector2(0, 1) }, uCap: { value: new THREE.Vector2(0.6, 0.3) },
   };
   const common = { side: THREE.BackSide, depthWrite: false, transparent: true, fog: false } as const;
   const stars = new THREE.Mesh(dome, new THREE.ShaderMaterial({ ...common, uniforms: starU, vertexShader: DOME_VERT, fragmentShader: STAR_FRAG, blending: THREE.AdditiveBlending }));
@@ -233,13 +286,18 @@ export function buildNightSky(moon: THREE.Vector3, o: { width?: number; still?: 
   // behind the moon (-900) and in front of it
   stars.renderOrder = -950; clouds.renderOrder = -890;
   stars.frustumCulled = clouds.frustumCulled = false;
-  group.add(stars, clouds);
+  group.add(clouds);
+  if (o.stars !== false) group.add(stars);
+  const az0 = Math.atan2(moon.x, -moon.z);
+  const gain = { sun: 0.62, sky: 1.45, knee: 0.6, over: 0.3, white: 0 };
 
   /** Finds where the clouds are and how big the picture will be; gives back the function that draws one strip of it. */
   const begin = (r: THREE.WebGLRenderer, width = 0) => {
     const survey = new THREE.WebGLRenderTarget(512, 128, { type: THREE.HalfFloatType, depthBuffer: false, wrapS: THREE.RepeatWrapping, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
+    const f = (v: number) => v.toFixed(4), L = o.look;
+    const look: Record<string, string> = L ? { RING: `vec2(${f(L.ring[0])}, ${f(L.ring[1])})`, COVER: f(L.cover), SEED: `vec3(${f(L.seed)}, ${f(L.seed * 1.7)}, ${f(L.seed * 0.6)})` } : {};
     const pass = (defines: Record<string, number | string>) => new THREE.ShaderMaterial({
-      defines, uniforms: { tNoise: { value: noise }, uMoon: { value: moon.clone().normalize() }, tSurvey: { value: null as THREE.Texture | null } },
+      defines: { ...defines, ...look }, uniforms: { tNoise: { value: noise }, uMoon: { value: moon.clone().normalize() }, tSurvey: { value: null as THREE.Texture | null } },
       vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }', fragmentShader: BAKE_FRAG, depthTest: false, depthWrite: false, toneMapped: false,
     });
     const find = pass({ SURVEY: 1 });
@@ -257,7 +315,7 @@ export function buildNightSky(moon: THREE.Vector3, o: { width?: number; still?: 
     if (!width) {
       wait();
       const ms = performance.now() - t0;
-      width = ms < 8 ? 6144 : ms < 30 ? 4096 : SMALL;
+      width = Math.min(ms < 8 ? 6144 : ms < 30 ? 4096 : SMALL, o.most ?? 6144);
     }
     const height = Math.round(width / 5);
     target.setSize(width, height);
@@ -288,7 +346,7 @@ export function buildNightSky(moon: THREE.Vector3, o: { width?: number; still?: 
     eye.setFromMatrixPosition(camera.matrixWorld);
     for (let y = -8; y <= 8; y++) for (let x = -24; x <= 24; x++) {
       ray.set(x / 24, y / 8, 0.5).unproject(camera).sub(eye).normalize();
-      const at = Math.atan2(ray.x, -ray.z) / (Math.PI * 2) + 0.5;
+      const at = ((Math.atan2(ray.x, -ray.z) - cloudU.uTurn.value.x) * cloudU.uTurn.value.y) / (Math.PI * 2) + 0.5;
       // (a little to both sides, for the drift and the ragged edges)
       for (const m of [-0.012, 0, 0.012]) out.add(Math.floor((((at + m) % 1) + 1) % 1 * strips) % strips);
     }
@@ -296,11 +354,21 @@ export function buildNightSky(moon: THREE.Vector3, o: { width?: number; still?: 
   };
 
   let bake: ReturnType<typeof begin> | null = null, left: Set<number> | null = null;
-  stars.onBeforeRender = (r, _scene, camera) => {
-    if (left && !left.size) return;
+  const all = (n: number) => new Set(Array.from({ length: n }, (_, i) => i));
+  /** Runs `job`, which draws into targets of its own, in the middle of another render. */
+  const aside = (r: THREE.WebGLRenderer, job: () => void) => {
     const prev = r.getRenderTarget(), shadows = r.shadowMap.autoUpdate;
     r.shadowMap.autoUpdate = false;
-    const all = (n: number) => new Set(Array.from({ length: n }, (_, i) => i));
+    job();
+    r.setRenderTarget(prev);
+    r.shadowMap.autoUpdate = shadows;
+  };
+  // (made when the clouds are first about to be drawn; the stars, where there are any, are drawn before them)
+  (o.stars === false ? clouds : stars).onBeforeRender = (r, _scene, camera) => {
+    if (left && !left.size) return;
+    aside(r, () => drawPicture(r, camera));
+  };
+  const drawPicture = (r: THREE.WebGLRenderer, camera: THREE.Camera) => {
     bake ??= begin(r, o.width);
     left ??= all(bake.strips);
     const t0 = performance.now();
@@ -318,20 +386,41 @@ export function buildNightSky(moon: THREE.Vector3, o: { width?: number; still?: 
       break;
     }
     if (!left.size) bake.end();
-    r.setRenderTarget(prev);
-    r.shadowMap.autoUpdate = shadows;
   };
 
+  const picture = {
+    tPicture: cloudU.tClouds, uPicSun: cloudU.uMoonCol, uPicSky: cloudU.uAmb, uPicHaze: cloudU.uHaze, uPicTurn: cloudU.uTurn,
+    uPicCap: cloudU.uCap, uPicDrift: cloudU.uDrift, uPicAmount: cloudU.uAmount,
+  };
   return {
-    group,
+    group, gain, picture,
+    get width() { return left ? target.width : 0; },
+    prepare(r, width) {
+      if (left && !left.size) return true;
+      aside(r, () => {
+        bake ??= begin(r, o.width ?? Math.min(width, o.most ?? width));
+        left ??= all(bake.strips);
+        const [next] = left;
+        left.delete(next);
+        bake.draw(next);
+        if (!left.size) bake.end();
+      });
+      return !left!.size;
+    },
+    face(dir, flip = false) {
+      const s = flip ? -1 : 1;
+      cloudU.uTurn.value.set(Math.atan2(dir.x, -dir.z) - s * az0, s);
+      starU.uMoon.value.copy(dir).normalize();
+    },
     get opacity() { return cloudU.uAmount.value; },
     set opacity(v: number) { cloudU.uAmount.value = v; starU.uAmount.value = v; group.visible = v > 0.004; },
     update(t, camPos, sky, haze) {
       group.position.copy(camPos);
       starU.uTime.value = t;
       cloudU.uDrift.value = t * 0.00012;
-      cloudU.uMoonCol.value.copy(sky.sunColor.value).multiplyScalar(0.62);
-      cloudU.uAmb.value.copy(sky.midColor.value).lerp(sky.topColor.value, 0.3).multiplyScalar(1.45);
+      cloudU.uMoonCol.value.copy(sky.sunColor.value).multiplyScalar(gain.sun);
+      cloudU.uAmb.value.copy(sky.midColor.value).lerp(sky.topColor.value, 0.3).lerp(WHITE, gain.white).multiplyScalar(gain.sky);
+      cloudU.uCap.value.set(gain.knee, gain.over);
       cloudU.uHaze.value.copy(haze);
     },
   };

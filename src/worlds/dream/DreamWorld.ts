@@ -20,6 +20,10 @@ import { buildHaku } from './sets/haku';
 import { buildHome } from './sets/home';
 import { filmStills } from './stills';
 import { CLOUD_SEA } from './garden/layout';
+import { SKY_SEA } from './sky/cloudSea';
+import { EYE_SEA } from './laputa/clouds';
+import { FALL_SEA } from './haku/sea';
+import { buildSkies } from './skies';
 
 /** What the destination board on the Catbus says in each scene (the rider reads it from behind). */
 const SIGNS: Record<SetId, string> = {
@@ -83,7 +87,10 @@ function build(ctx: WorldContext): BuiltWorld {
   cameraAnchor.add(lens.mesh);
 
   // ---------- the scenes ----------
-  const sctx: SetContext = { rng, road, lights, camera: ctx.camera, lowDetail: ctx.lowDetail, still: ctx.focusCaption !== undefined, scene, mount, fx, vehicle };
+  // the moon as it stands over the garden: the night sky's clouds are lit from there
+  const skies = buildSkies(new THREE.Vector3(-0.38, 0.42, -0.82).normalize(), { lowDetail: ctx.lowDetail, still: ctx.focusCaption !== undefined });
+  scene.add(skies.group);
+  const sctx: SetContext = { skies, rng, road, lights, camera: ctx.camera, lowDetail: ctx.lowDetail, still: ctx.focusCaption !== undefined, scene, mount, fx, vehicle };
   // ---------- story beats (built before the scenes: a ride view uses one to decide what to build) ----------
   const captions: Array<[number, string]> = [
     [0.003, "Totoro's garden, at midnight"],
@@ -142,8 +149,7 @@ function build(ctx: WorldContext): BuiltWorld {
   const OVER_CLOUD = { ...NIGHT, fog: 0x243c60, fogDensity: 0.003, sunDir: [-0.3, 0.36, -0.88] as [number, number, number], sunIntensity: 2.7, hemiIntensity: 4.4, stars: 1, moon: 1, exposure: 1.4, bloom: 0.46, saturation: 0.78, tint: 0xb8ceff, sunGlow: 0, sunSize: 0, horizonHeight: 0.08 };
   const gardenKeys: LightKey[] = [
     // Totoro's garden at midnight. A strong moon ahead and to the left, little fill, and air you can see: mist on
-    // the meadow, shadows of the wood reaching across it. (The other scenes do not use the air, contact shading or
-    // fine grain yet; see engine/Atmosphere.ts.)
+    // the meadow, shadows of the wood reaching across it. See engine/Atmosphere.ts.
     { u: 0, ...GARDEN, fogDensity: 0.0052, mist: 0.0085, mistTop: 2.6 },
     { u: K(-30), ...GARDEN, fogDensity: 0.005, mist: 0.0085, mistTop: 2.8 },
     { u: K(-90), ...GARDEN, fogDensity: 0.004, mist: 0.006, mistTop: 6, hemiIntensity: 3, ao: 0.6 },
@@ -156,39 +162,47 @@ function build(ctx: WorldContext): BuiltWorld {
     // the dive: this gives way to the ride's own keys while the screen is white
     { u: K(DIVE), ...OVER_CLOUD },
   ];
+  const FIELDS = {
+    ...GARDEN, sunDir: [-0.25, 0.32, -0.92] as [number, number, number], sunIntensity: 4.6, hemiIntensity: 3.8, moon: 0.3, exposure: 1.5, bloom: 0.44, saturation: 0.88,
+    ao: 0.7, contrast: 0.12,
+  };
+  const FALL = {
+    skyTop: 0x060a26, skyMid: 0x182654, skyBottom: 0x3a4a7a, fog: 0x1c2a50, fogDensity: 0.0028, sunDir: [-0.2, 0.34, -0.92] as [number, number, number], sunColor: 0xb8caf0, sunIntensity: 1.05, hemiSky: 0x4a5c94, hemiGround: 0x141a30, hemiIntensity: 1.0, stars: 0, moon: 0.3, exposure: 1.16, bloom: 0.54, saturation: 1.06, tint: 0xeef2ff, sunGlow: 0, sunSize: 0, horizonHeight: 0.08, ao: 0.5, fineGrain: 1, contrast: 0.2, mist: 0.0003, mistTop: 5,
+  };
   const keys: LightKey[] = [
-    { u: K(-232), ...OVER_CLOUD },
+    { u: K(-232), ...FIELDS, fogDensity: 0.003, mist: 0.004, mistTop: 5 },
     // over the rice fields: the moon on the water
-    { u: K(-340), ...NIGHT, fogDensity: 0.004, sunDir: [-0.25, 0.32, -0.92], sunIntensity: 2.6, hemiIntensity: 4.4, stars: 1, moon: 1, exposure: 1.4, bloom: 0.46, saturation: 0.78, tint: 0xb8ceff, sunGlow: 0, sunSize: 0, horizonHeight: 0.1 },
-    { u: K(-580), ...NIGHT, fog: 0x22384a, fogDensity: 0.0048, sunDir: [-0.25, 0.32, -0.92], sunIntensity: 2.4, hemiIntensity: 4.4, stars: 0.9, moon: 0.9, exposure: 1.4, bloom: 0.48, saturation: 0.78, tint: 0xbcd4f0, sunGlow: 0, sunSize: 0, horizonHeight: 0.1 },
+    { u: K(-340), ...FIELDS, fogDensity: 0.0036, mist: 0.0045, mistTop: 5 },
+    { u: K(-580), ...FIELDS, fog: 0x264250, fogDensity: 0.0046, hemiIntensity: 4.6, exposure: 1.7, tint: 0xdaeaf2, mist: 0.005, mistTop: 6 },
     // the Forest Spirit's wood: teal mist before dawn
-    { u: K(-640), skyTop: 0x12283a, skyMid: 0x30565e, skyBottom: 0x648684, fog: 0x3a6062, fogDensity: 0.01, sunDir: [-0.2, 0.5, -0.84], sunColor: 0xb0d8d8, sunIntensity: 1.3, hemiSky: 0x80c0b4, hemiGround: 0x2c4430, hemiIntensity: 2.6, stars: 0.5, moon: 0.5, exposure: 1.26, bloom: 0.5, saturation: 1, tint: 0xe8fff4, sunGlow: 0, sunSize: 0, horizonHeight: 0.1 },
-    { u: K(-760), skyTop: 0x1a2e40, skyMid: 0x426470, skyBottom: 0x949098, fog: 0x466a6a, fogDensity: 0.008, sunDir: [0.3, 0.2, -0.93], sunColor: 0xc8d0e0, sunIntensity: 1.2, hemiSky: 0x84b8ae, hemiGround: 0x2c4030, hemiIntensity: 2.2, stars: 0.25, moon: 0.2, exposure: 1.2, bloom: 0.5, saturation: 1.02, tint: 0xf0fff4, sunGlow: 0.2, sunSize: 0.02, horizonHeight: 0.1 },
+    { u: K(-640), skyTop: 0x12283a, skyMid: 0x30565e, skyBottom: 0x648684, fog: 0x3a6062, fogDensity: 0.01, sunDir: [-0.2, 0.5, -0.84], sunColor: 0xb0d8d8, sunIntensity: 1.3, hemiSky: 0x80c0b4, hemiGround: 0x2c4430, hemiIntensity: 2.6, stars: 0.5, moon: 0.5, exposure: 1.4, bloom: 0.5, saturation: 1, tint: 0xe8fff4, sunGlow: 0, sunSize: 0, horizonHeight: 0.1, ao: 0.65, fineGrain: 1, contrast: 0.12, mist: 0.012, mistTop: 9 },
+    { u: K(-760), skyTop: 0x1a2e40, skyMid: 0x426470, skyBottom: 0x949098, fog: 0x466a6a, fogDensity: 0.008, sunDir: [0.3, 0.2, -0.93], sunColor: 0xc8d0e0, sunIntensity: 1.2, hemiSky: 0x84b8ae, hemiGround: 0x2c4030, hemiIntensity: 2.2, stars: 0.25, moon: 0.2, exposure: 1.32, bloom: 0.5, saturation: 1.02, tint: 0xf0fff4, sunGlow: 0.2, sunSize: 0.02, horizonHeight: 0.1, ao: 0.65, fineGrain: 1, contrast: 0.12, mist: 0.012, mistTop: 9 },
     // first light at the spirit pool
-    { u: K(-860), skyTop: 0x2a4a6a, skyMid: 0x7a8a9a, skyBottom: 0xe0a8a0, fog: 0x7a8c8c, fogDensity: 0.0075, sunDir: [0.45, 0.08, -0.89], sunColor: 0xffc0a0, sunIntensity: 1.2, hemiSky: 0x9ab8b0, hemiGround: 0x2a3424, hemiIntensity: 1.3, stars: 0, moon: 0, exposure: 1.08, bloom: 0.45, saturation: 1.1, tint: 0xfff4ec, sunGlow: 0.45, sunSize: 0.03, horizonHeight: 0.1 },
+    { u: K(-860), skyTop: 0x2a4a6a, skyMid: 0x7a8a9a, skyBottom: 0xe0a8a0, fog: 0x7a8c8c, fogDensity: 0.0075, sunDir: [0.45, 0.08, -0.89], sunColor: 0xffc0a0, sunIntensity: 1.2, hemiSky: 0x9ab8b0, hemiGround: 0x2a3424, hemiIntensity: 1.3, stars: 0, moon: 0, exposure: 1.08, bloom: 0.45, saturation: 1.1, tint: 0xfff4ec, sunGlow: 0.45, sunSize: 0.03, horizonHeight: 0.1, ao: 0.65, fineGrain: 1, contrast: 0.12, mist: 0.01, mistTop: 6 },
     // above the clouds at sunrise, the sun low ahead and to the right
-    { u: K(-946), skyTop: 0x3a62b0, skyMid: 0xd0a4b0, skyBottom: 0xf8c094, fog: 0xe4b4a4, fogDensity: 0.0026, sunDir: [0.5, 0.08, -0.86], sunColor: 0xffb878, sunIntensity: 2.0, hemiSky: 0xc0b8d0, hemiGround: 0x8a6a6a, hemiIntensity: 1.0, exposure: 0.82, bloom: 0.3, saturation: 1.14, tint: 0xfff0e4, sunGlow: 0.55, sunSize: 0.014, horizonHeight: 0.06 },
-    { u: K(-1120), skyTop: 0x3a68b8, skyMid: 0xc4a8b4, skyBottom: 0xf8c89c, fog: 0xdcbcac, fogDensity: 0.0026, sunDir: [0.5, 0.14, -0.85], sunColor: 0xffc080, sunIntensity: 2.0, hemiSky: 0xc0c0d8, hemiGround: 0x8a7070, hemiIntensity: 1.0, exposure: 0.82, bloom: 0.3, saturation: 1.12, tint: 0xfff0e4, sunGlow: 0.5, sunSize: 0.014, horizonHeight: 0.06 },
+    { u: K(-946), skyTop: 0x3a62b0, skyMid: 0xd0a4b0, skyBottom: 0xf8c094, fog: 0xe4b4a4, fogDensity: 0.0026, sunDir: [0.5, 0.08, -0.86], sunColor: 0xffb878, sunIntensity: 2.0, hemiSky: 0xc0b8d0, hemiGround: 0x8a6a6a, hemiIntensity: 1.0, exposure: 0.82, bloom: 0.3, saturation: 1.14, tint: 0xfff0e4, sunGlow: 0.55, sunSize: 0.014, horizonHeight: 0.06, ao: 0.3, fineGrain: 1, contrast: 0.15, cloudLayer: 1 },
+    { u: K(-1120), skyTop: 0x3a68b8, skyMid: 0xc4a8b4, skyBottom: 0xf8c89c, fog: 0xdcbcac, fogDensity: 0.0026, sunDir: [0.5, 0.14, -0.85], sunColor: 0xffc080, sunIntensity: 2.0, hemiSky: 0xc0c0d8, hemiGround: 0x8a7070, hemiIntensity: 1.0, exposure: 0.82, bloom: 0.3, saturation: 1.12, tint: 0xfff0e4, sunGlow: 0.5, sunSize: 0.014, horizonHeight: 0.06, ao: 0.3, fineGrain: 1, contrast: 0.15, cloudLayer: 1 },
     // the storm wall darkens everything as it looms
-    { u: K(-1205), skyTop: 0x3a4a6a, skyMid: 0x6a7080, skyBottom: 0x8a8a90, fog: 0x5a6070, fogDensity: 0.004, sunDir: [0.5, 0.2, -0.84], sunColor: 0xd0c0b0, sunIntensity: 1.0, hemiSky: 0x8a90a0, hemiGround: 0x4a4a50, hemiIntensity: 1.0, exposure: 1.0, bloom: 0.55, saturation: 1.0, tint: 0xf4f4f8, sunGlow: 0.2, sunSize: 0.03, horizonHeight: 0.06 },
+    { u: K(-1205), skyTop: 0x3a4a6a, skyMid: 0x6a7080, skyBottom: 0x8a8a90, fog: 0x5a6070, fogDensity: 0.004, sunDir: [0.5, 0.2, -0.84], sunColor: 0xd0c0b0, sunIntensity: 1.0, hemiSky: 0x8a90a0, hemiGround: 0x4a4a50, hemiIntensity: 1.0, exposure: 1.0, bloom: 0.55, saturation: 1.0, tint: 0xf4f4f8, sunGlow: 0.2, sunSize: 0.03, horizonHeight: 0.06, ao: 0.3, fineGrain: 1, contrast: 0.15, cloudLayer: 1 },
     // Laputa in the calm eye: clear morning blue
-    { u: K(-1252), skyTop: 0x2460cc, skyMid: 0x78b0e8, skyBottom: 0xc4dcee, fog: 0x9cc0e8, fogDensity: 0.0034, sunDir: [0.36, 0.84, -0.41], sunColor: 0xfff0d8, sunIntensity: 2.75, hemiSky: 0xbcdcff, hemiGround: 0x6a7a58, hemiIntensity: 1.05, exposure: 0.8, bloom: 0.25, saturation: 1.3, tint: 0xf0f6ff, sunGlow: 0.45, sunSize: 0.03, horizonHeight: 0.06, cloudShadow: 0.25 },
-    { u: K(-1470), skyTop: 0x2460cc, skyMid: 0x78b0e8, skyBottom: 0xc4dcee, fog: 0x9cc0e8, fogDensity: 0.0034, sunDir: [0.36, 0.84, -0.41], sunColor: 0xfff0d8, sunIntensity: 2.75, hemiSky: 0xbcdcff, hemiGround: 0x6a7a58, hemiIntensity: 1.05, exposure: 0.8, bloom: 0.25, saturation: 1.3, tint: 0xf0f6ff, sunGlow: 0.45, sunSize: 0.03, horizonHeight: 0.06, cloudShadow: 0.25 },
+    { u: K(-1252), skyTop: 0x2460cc, skyMid: 0x78b0e8, skyBottom: 0xc4dcee, fog: 0x9cc0e8, fogDensity: 0.0034, sunDir: [0.36, 0.84, -0.41], sunColor: 0xfff0d8, sunIntensity: 2.75, hemiSky: 0xbcdcff, hemiGround: 0x6a7a58, hemiIntensity: 1.05, exposure: 0.86, bloom: 0.25, saturation: 1.1, tint: 0xf0f6ff, sunGlow: 0.45, sunSize: 0.03, horizonHeight: 0.06, cloudShadow: 0.25, ao: 0.8, fineGrain: 1, contrast: 0.12, cloudLayer: 1 },
+    { u: K(-1470), skyTop: 0x2460cc, skyMid: 0x78b0e8, skyBottom: 0xc4dcee, fog: 0x9cc0e8, fogDensity: 0.0034, sunDir: [0.36, 0.84, -0.41], sunColor: 0xfff0d8, sunIntensity: 2.75, hemiSky: 0xbcdcff, hemiGround: 0x6a7a58, hemiIntensity: 1.05, exposure: 0.86, bloom: 0.25, saturation: 1.1, tint: 0xf0f6ff, sunGlow: 0.45, sunSize: 0.03, horizonHeight: 0.06, cloudShadow: 0.25, ao: 0.8, fineGrain: 1, contrast: 0.12, cloudLayer: 1 },
     // Howl's meadow at golden hour, the sun ahead and to the left
-    { u: K(-1530), skyTop: 0x3a78c8, skyMid: 0xa8d0e8, skyBottom: 0xffe2b4, fog: 0xead8b8, fogDensity: 0.0022, sunDir: [-0.55, 0.28, -0.79], sunColor: 0xffd090, sunIntensity: 2.2, hemiSky: 0xc8e0e8, hemiGround: 0x6a7a40, hemiIntensity: 0.9, exposure: 0.95, bloom: 0.32, saturation: 1.14, tint: 0xfff4e0, sunGlow: 0.5, sunSize: 0.016, horizonHeight: 0.08, cloudShadow: 0.3 },
-    { u: K(-1740), skyTop: 0x3a70c0, skyMid: 0xb8c8d8, skyBottom: 0xffd09a, fog: 0xe8c8a0, fogDensity: 0.0024, sunDir: [-0.55, 0.2, -0.81], sunColor: 0xffc070, sunIntensity: 2.1, hemiSky: 0xc8d8e0, hemiGround: 0x6a6a40, hemiIntensity: 0.9, exposure: 0.95, bloom: 0.34, saturation: 1.14, tint: 0xfff0dc, sunGlow: 0.55, sunSize: 0.016, horizonHeight: 0.08, cloudShadow: 0.25 },
+    { u: K(-1530), skyTop: 0x3a78c8, skyMid: 0xa8d0e8, skyBottom: 0xffe2b4, fog: 0xead8b8, fogDensity: 0.0022, sunDir: [-0.55, 0.28, -0.79], sunColor: 0xffd090, sunIntensity: 2.2, hemiSky: 0xc8e0e8, hemiGround: 0x6a7a40, hemiIntensity: 0.9, exposure: 0.95, bloom: 0.32, saturation: 1.14, tint: 0xfff4e0, sunGlow: 0.4, sunSize: 0.0018, horizonHeight: 0.08, cloudShadow: 0.3, ao: 0.8, fineGrain: 1, contrast: 0.2, mist: 0.001, mistTop: 7 },
+    { u: K(-1740), skyTop: 0x3a70c0, skyMid: 0xb8c8d8, skyBottom: 0xffd09a, fog: 0xe8c8a0, fogDensity: 0.0024, sunDir: [-0.55, 0.2, -0.81], sunColor: 0xffc070, sunIntensity: 2.1, hemiSky: 0xc8d8e0, hemiGround: 0x6a6a40, hemiIntensity: 0.9, exposure: 0.95, bloom: 0.34, saturation: 1.14, tint: 0xfff0dc, sunGlow: 0.4, sunSize: 0.0018, horizonHeight: 0.08, cloudShadow: 0.25, ao: 0.8, fineGrain: 1, contrast: 0.2, mist: 0.001, mistTop: 7 },
     // inside the castle the light outside goes to dusk, so the far side of the door opens on evening
-    { u: K(-1792), skyTop: 0x1c1c44, skyMid: 0x6a4070, skyBottom: 0xf08850, fog: 0x7a4a5a, fogDensity: 0.0036, sunDir: [0.25, 0.05, -0.97], sunColor: 0xff8848, sunIntensity: 1.2, hemiSky: 0x9a7aa0, hemiGround: 0x3a2420, hemiIntensity: 1.6, exposure: 1.06, bloom: 0.55, saturation: 1.12, tint: 0xfff0e4, sunGlow: 0.8, sunSize: 0.05, horizonHeight: 0.08 },
+    { u: K(-1792), skyTop: 0x1c1c44, skyMid: 0x6a4070, skyBottom: 0xf08850, fog: 0x7a4a5a, fogDensity: 0.0036, sunDir: [0.25, 0.05, -0.97], sunColor: 0xff8848, sunIntensity: 1.2, hemiSky: 0x9a7aa0, hemiGround: 0x3a2420, hemiIntensity: 1.6, exposure: 1.06, bloom: 0.55, saturation: 1.12, tint: 0xfff0e4, sunGlow: 0.8, sunSize: 0.05, horizonHeight: 0.08, ao: 0.8, fineGrain: 1, contrast: 0.15, mist: 0.0005, mistTop: 6 },
     // the bathhouse: dusk, then night falls as the lanterns come on
-    { u: K(-1880), skyTop: 0x101436, skyMid: 0x3a2c5a, skyBottom: 0xb05a48, fog: 0x4a3446, fogDensity: 0.004, sunDir: [0.25, 0.0, -0.97], sunColor: 0xff7040, sunIntensity: 0.5, hemiSky: 0x6a6aa0, hemiGround: 0x2a1a1a, hemiIntensity: 2.2, stars: 0.5, exposure: 1.1, bloom: 0.55, saturation: 1.12, tint: 0xfff0e4, sunGlow: 0.5, sunSize: 0.03, horizonHeight: 0.08 },
+    { u: K(-1880), skyTop: 0x101436, skyMid: 0x3a2c5a, skyBottom: 0xb05a48, fog: 0x4a3446, fogDensity: 0.004, sunDir: [0.25, 0.0, -0.97], sunColor: 0xff7040, sunIntensity: 0.5, hemiSky: 0x6a6aa0, hemiGround: 0x2a1a1a, hemiIntensity: 2.2, stars: 0.5, exposure: 1.3, bloom: 0.55, saturation: 1.12, tint: 0xfff0e4, sunGlow: 0.5, sunSize: 0.03, horizonHeight: 0.08, ao: 0.8, fineGrain: 1, contrast: 0.08, mist: 0.003, mistTop: 6 },
     // the boiler room: deep under the bathhouse, lit by the furnace
-    { u: K(-1985), skyTop: 0x080a20, skyMid: 0x141838, skyBottom: 0x2a2a4a, fog: 0x2a1a12, fogDensity: 0.006, sunDir: [-0.2, 0.5, -0.84], sunColor: 0x9aa8d0, sunIntensity: 0.3, hemiSky: 0xd09a70, hemiGround: 0x4a2c1c, hemiIntensity: 2.1, stars: 0.8, moon: 0.8, exposure: 1.2, bloom: 0.6, saturation: 1.12, tint: 0xfff0e0, sunGlow: 0, sunSize: 0, horizonHeight: 0.08 },
+    { u: K(-1985), skyTop: 0x080a20, skyMid: 0x141838, skyBottom: 0x2a2a4a, fog: 0x2a1a12, fogDensity: 0.006, sunDir: [-0.2, 0.5, -0.84], sunColor: 0x9aa8d0, sunIntensity: 0.3, hemiSky: 0xd09a70, hemiGround: 0x4a2c1c, hemiIntensity: 2.1, stars: 0.8, moon: 0.8, exposure: 1.45, bloom: 0.6, saturation: 1.12, tint: 0xfff0e0, sunGlow: 0, sunSize: 0, horizonHeight: 0.08, ao: 0.6, fineGrain: 1, contrast: 0.05 },
     // on Haku's back over the night sea, the moon ahead
-    { u: K(-2070), skyTop: 0x060a26, skyMid: 0x14204a, skyBottom: 0x2c3c6c, fog: 0x162244, fogDensity: 0.0032, sunDir: [-0.2, 0.34, -0.92], sunColor: 0xb8caf0, sunIntensity: 1.05, hemiSky: 0x4a5c94, hemiGround: 0x141a30, hemiIntensity: 1.0, stars: 1, moon: 1, exposure: 1.14, bloom: 0.52, saturation: 1.06, tint: 0xeef2ff, sunGlow: 0, sunSize: 0, horizonHeight: 0.08 },
-    { u: K(-2330), skyTop: 0x060a26, skyMid: 0x182654, skyBottom: 0x3a4a7a, fog: 0x1c2a50, fogDensity: 0.0028, sunDir: [-0.2, 0.34, -0.92], sunColor: 0xb8caf0, sunIntensity: 1.05, hemiSky: 0x4a5c94, hemiGround: 0x141a30, hemiIntensity: 1.0, stars: 1, moon: 1, exposure: 1.16, bloom: 0.54, saturation: 1.06, tint: 0xeef2ff, sunGlow: 0, sunSize: 0, horizonHeight: 0.08 },
+    { u: K(-2070), skyTop: 0x060a26, skyMid: 0x14204a, skyBottom: 0x2c3c6c, fog: 0x162244, fogDensity: 0.0032, sunDir: [-0.2, 0.34, -0.92], sunColor: 0xb8caf0, sunIntensity: 1.05, hemiSky: 0x4a5c94, hemiGround: 0x141a30, hemiIntensity: 1.0, stars: 0, moon: 0.3, exposure: 1.14, bloom: 0.52, saturation: 1.06, tint: 0xeef2ff, sunGlow: 0, sunSize: 0, horizonHeight: 0.08, ao: 0.5, fineGrain: 1, contrast: 0.2, mist: 0.0006, mistTop: 5 },
+    // the floor of cloud comes in under the flash as the dragon turns into a boy
+    { u: K(-2297), ...FALL }, { u: K(-2304), ...FALL, cloudLayer: 1 }, { u: K(-2330), ...FALL, cloudLayer: 1 },
     // home at dawn: peach and gold, the sun rising ahead and to the right
-    { u: K(-2412), skyTop: 0x5a8ccc, skyMid: 0xc8c4d0, skyBottom: 0xf4cca8, fog: 0xe0c8b8, fogDensity: 0.003, sunDir: [0.55, 0.1, -0.83], sunColor: 0xffc890, sunIntensity: 2.0, hemiSky: 0xd0e0e8, hemiGround: 0x6a7a4a, hemiIntensity: 1.0, exposure: 0.9, bloom: 0.3, saturation: 1.14, tint: 0xfff4e4, sunGlow: 0.4, sunSize: 0.012, horizonHeight: 0.08 },
-    { u: 1, skyTop: 0x5a92d0, skyMid: 0xc4d0dc, skyBottom: 0xf4d4b4, fog: 0xe2ccbc, fogDensity: 0.0024, sunDir: [0.55, 0.14, -0.82], sunColor: 0xffd098, sunIntensity: 2.0, hemiSky: 0xd0e0e8, hemiGround: 0x6a7a4a, hemiIntensity: 1.0, exposure: 0.92, bloom: 0.3, saturation: 1.14, tint: 0xfff4e4, sunGlow: 0.3, sunSize: 0.012, horizonHeight: 0.08, cloudShadow: 0.2 },
+    { u: K(-2412), skyTop: 0x5a8ccc, skyMid: 0xc8c4d0, skyBottom: 0xf4cca8, fog: 0xe0c8b8, fogDensity: 0.003, sunDir: [0.55, 0.1, -0.83], sunColor: 0xffc890, sunIntensity: 2.0, hemiSky: 0xd0e0e8, hemiGround: 0x6a7a4a, hemiIntensity: 1.0, exposure: 0.9, bloom: 0.3, saturation: 1.14, tint: 0xfff4e4, sunGlow: 0.28, sunSize: 0.0018, horizonHeight: 0.08, ao: 0.8, fineGrain: 1, contrast: 0.2, mist: 0.0018, mistTop: 4 },
+    { u: 1, skyTop: 0x5a92d0, skyMid: 0xc4d0dc, skyBottom: 0xf4d4b4, fog: 0xe2ccbc, fogDensity: 0.0024, sunDir: [0.55, 0.14, -0.82], sunColor: 0xffd098, sunIntensity: 2.0, hemiSky: 0xd0e0e8, hemiGround: 0x6a7a4a, hemiIntensity: 1.0, exposure: 0.92, bloom: 0.3, saturation: 1.14, tint: 0xfff4e4, sunGlow: 0.28, sunSize: 0.0018, horizonHeight: 0.08, cloudShadow: 0.2, ao: 0.8, fineGrain: 1, contrast: 0.2, mist: 0.0014, mistTop: 5 },
   ];
   const gardenLight = makeLighting(gardenKeys), rideLight = makeLighting(keys), uDive = K(DIVE);
   const lighting: BuiltWorld['lighting'] = (u, out) => (u < uDive ? gardenLight : rideLight)(u, out);
@@ -233,7 +247,7 @@ function build(ctx: WorldContext): BuiltWorld {
   };
 
   const world: BuiltWorld = {
-    cloudLayer: CLOUD_SEA,
+    get cloudLayer() { const z = ridePos.z; return z > -600 ? CLOUD_SEA : z > -1230 ? SKY_SEA : z > -1800 ? EYE_SEA : FALL_SEA; },
     // the mist and cloud are laid over the finished frame, so they have to give way to a wash or a flash themselves
     get airFade() { return 1 - Math.max(fxState.wash, fxState.flash); },
     scene, curve, speed: 14, vehicle, cameraAnchor, subjects, occluders, sky, sun, hemi, lighting,
@@ -299,6 +313,8 @@ function build(ctx: WorldContext): BuiltWorld {
         if (on) s.update(dt, t, ride);
         else for (const sub of s.subjects) sub.active = false;
       }
+      ctx.camera.getWorldPosition(camPos);
+      skies.update(z, t, camPos, sky.uniforms, (scene.fog as THREE.FogExp2).color);
       lights.update(u, t);
       if (kind !== 'haku' && kind !== 'fall') mount.setSign(SIGNS[current.id]);
 

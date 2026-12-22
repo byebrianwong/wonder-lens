@@ -32,7 +32,7 @@ export function buildHaku(ctx: SetContext): BuiltSet {
   const { road, rng } = ctx;
   const group = new THREE.Group();
 
-  const sea = buildNightSea(rng, ctx.lowDetail);
+  const sea = buildNightSea(rng, ctx.lowDetail, ctx.skies.night.picture);
   group.add(sea.group);
   const line = buildTrainLine(rng);
   group.add(line.group);
@@ -80,15 +80,13 @@ export function buildHaku(ctx: SetContext): BuiltSet {
   noFaceS.active = false;
 
 
-  // the sky, the sun and the fog belong to the world; the sea and the clouds read their colours every frame
+  // the sky and the fog belong to the world; the sea and the clouds read their colours every frame
   let sky: Sky['uniforms'] | null = null;
-  let sun: THREE.DirectionalLight | null = null;
   const findSky = () => {
     for (const o of ctx.scene.children) {
       const m = o as THREE.Mesh;
       const u = m.isMesh ? (m.material as THREE.ShaderMaterial).uniforms : undefined;
       if (u && u.moonDir && u.starAmount) sky = u as unknown as Sky['uniforms'];
-      if ((o as THREE.DirectionalLight).isDirectionalLight) sun = o as THREE.DirectionalLight;
     }
   };
   const moonXZ = new THREE.Vector2();
@@ -104,7 +102,7 @@ export function buildHaku(ctx: SetContext): BuiltSet {
       const fog = ctx.scene.fog as THREE.FogExp2;
       if (!sky) findSky();
       rider.update(dt, t, ride);
-      if (sky) sea.update(t, ctx.camera.position, sky, fog, (sun as THREE.DirectionalLight | null)?.intensity ?? 1, z);
+      if (sky) sea.update(t, ctx.camera.position, sky, fog, z);
       line.update(dt, t, z, fog);
       nowT = t;
 

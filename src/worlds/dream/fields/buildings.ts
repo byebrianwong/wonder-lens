@@ -348,7 +348,7 @@ export function camphorTree(rng: Rng) {
     blobs.push({ c: new THREE.Vector3(Math.cos(a) * 10, rng.range(50, 54), Math.sin(a) * 10), r: new THREE.Vector3(9, 6.5, 9) });
   }
   const crown = new THREE.Group();
-  crown.add(fluffyTree(blobs, 0x3c7434, rng, { density: 0.12, cardScale: 0.62 }));
+  crown.add(fluffyTree(blobs, 0x4c9042, rng, { density: 0.12, cardScale: 0.62, fine: true }));
   g.add(crown);
   return { group: g, crown, wood };
 }

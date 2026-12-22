@@ -80,6 +80,8 @@ export function applyLighting(L: LightingState, w: Pick<BuiltWorld, 'sky' | 'sce
   // mist and cloud scatter the sun or moon towards the eye, and fill their shade with the sky's own colour
   (r.fx.uniforms.uAirSun.value as THREE.Color).copy(L.sunColor).multiplyScalar(L.sunIntensity * 0.085);
   (r.fx.uniforms.uAirSky.value as THREE.Color).copy(L.fog).lerp(L.skyMid, 0.35).multiplyScalar(0.8);
+  if (w.cloudLayer?.gain) (r.fx.uniforms.uAirSun.value as THREE.Color).multiplyScalar(1 + (w.cloudLayer.gain - 1) * L.cloudLayer);
+  if (w.cloudLayer?.shade) (r.fx.uniforms.uAirSky.value as THREE.Color).lerp(w.cloudLayer.shade, L.cloudLayer);
 }
 
 /** A lighting state with neutral defaults, for callers that fill it from `makeLighting`. */

@@ -489,7 +489,7 @@ export function buildForest(ctx: SetContext): BuiltSet {
     if (s === ISLETS[0] && x < s.x + 4) continue;
     if (dry(x, z, 0.5)) addCedar(x, z, rng.range(0.8, 1.3));
   }
-  const leafCols = [0x22402e, 0x284832, 0x1e3a2a, 0x2c4c36];
+  const leafCols = [0x2f563f, 0x376044, 0x2a4e3a, 0x3c6549];
   cedarStand(cedars, rng, { stretches: ST, castShadow: true, leaves: leafCols }).forEach((g, i) => stretch[i].add(g));
   for (const c of cedars) if (latOf(c.x, c.z) < 60 && c.s > 1.5) trunkProxy(c.x, c.y, c.z, c.s * 1.1, c.s * 14);
   // lichen hanging from the lowest boughs of the cedars near the path, and Kodama at their feet
@@ -536,9 +536,9 @@ export function buildForest(ctx: SetContext): BuiltSet {
   ST.forEach(([z0, z1], i) => {
     const inS = (p: Placement) => p.z <= z0 && p.z > z1;
     const b = bushes.filter(inS), y = young.filter(inS), s = skirt.filter(inS);
-    if (b.length) stretch[i].add(fluffyForest({ shape: 'bush', trunk: 0x3a2a20, leaves: [0x2a4a30, 0x325636, 0x284430, 0x3a5e3a], size: 1.4 }, b, rng, { variants: 3 }));
-    if (y.length) stretch[i].add(fluffyForest({ shape: 'round', trunk: 0x4a3a2c, leaves: [0x2e5034, 0x365c3a, 0x2a4a32] }, y, rng, { castShadow: true, variants: 3 }));
-    if (s.length) stretch[i].add(fluffyForest({ shape: 'broad', trunk: 0x3a2e24, leaves: [0x2a4a30, 0x34583a, 0x2f5034] }, s, rng, { variants: 2 }));
+    if (b.length) stretch[i].add(fluffyForest({ shape: 'bush', trunk: 0x3a2a20, leaves: [0x3d6745, 0x47774d, 0x3a5f45, 0x528252], size: 1.4, fine: true }, b, rng, { variants: 3 }));
+    if (y.length) stretch[i].add(fluffyForest({ shape: 'round', trunk: 0x4a3a2c, leaves: [0x426f4a, 0x4d8052, 0x3d6747], fine: true }, y, rng, { castShadow: true, variants: 3 }));
+    if (s.length) stretch[i].add(fluffyForest({ shape: 'broad', trunk: 0x3a2e24, leaves: [0x3d6745, 0x4a7a52, 0x436f4a], fine: true }, s, rng, { variants: 2 }));
   });
 
   // ferns

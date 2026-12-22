@@ -71,15 +71,25 @@ export function rideView(def: WorldDef, o: RideViewOptions): HTMLElement {
   for (let i = 1; i < steps; i++) step();
 
   trimScenery(world, rig.camera);
+  trimCasters(world, rig.camera);
   trimShaders(world);
   renderer.setScene(world.scene, rig.camera);
   // The first frame compiles every shader, which takes seconds in a software renderer.
   // Draw it after the story has rendered, so it counts against the play step's time instead.
   let disposed = false;
-  drawn.set(canvas, new Promise<void>((resolve) => setTimeout(() => { if (!disposed) renderer.render(t); resolve(); }, 0)));
+  drawn.set(canvas, new Promise<void>((resolve) => setTimeout(() => { if (!disposed) { bakeSky(world, renderer, rig.camera); renderer.render(t); } resolve(); }, 0)));
 
   holdStage(() => { disposed = true; world.dispose(); renderer.dispose(); });
   return canvas;
+}
+
+/** What the camera can see, and the way the sun's light falls. */
+function sight(world: BuiltWorld, camera: THREE.Camera) {
+  world.scene.updateMatrixWorld();
+  camera.updateMatrixWorld();
+  const view = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+  const down = world.sun.target.getWorldPosition(new THREE.Vector3()).sub(world.sun.getWorldPosition(new THREE.Vector3())).normalize();
+  return { view, down };
 }
 
 /**
@@ -88,10 +98,7 @@ export function rideView(def: WorldDef, o: RideViewOptions): HTMLElement {
  * shadow map holds everything round the rider, so many of the leaves drawn in a wood are behind the camera.
  */
 function trimScenery(world: BuiltWorld, camera: THREE.PerspectiveCamera) {
-  world.scene.updateMatrixWorld();
-  camera.updateMatrixWorld();
-  const view = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
-  const down = world.sun.target.getWorldPosition(new THREE.Vector3()).sub(world.sun.getWorldPosition(new THREE.Vector3())).normalize();
+  const { view, down } = sight(world, camera);
   const ball = new THREE.Sphere(), at = new THREE.Matrix4(), tint = new THREE.Color();
   // outside one side of the view, and its shadow does not head back towards that side
   const unseen = (shadow: boolean) => view.planes.some((p) => p.distanceToPoint(ball.center) < -ball.radius && !(shadow && p.normal.dot(down) > 0));
@@ -118,6 +125,48 @@ function trimScenery(world: BuiltWorld, camera: THREE.PerspectiveCamera) {
     if (!n) mesh.visible = false;
     mesh.instanceMatrix.needsUpdate = true;
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  });
+}
+
+/**
+ * Bake the sky, in a world that has a baked one, before the picture is begun. It is made when it is first about to be
+ * drawn, which in the picture itself is after the water that mirrors it. This draws the scene from too far off to see
+ * anything but the sky, into a single pixel. The shadow map is drawn along with it and kept, since nothing moves after.
+ */
+function bakeSky(world: BuiltWorld, renderer: Renderer, camera: THREE.Camera) {
+  const r = renderer.renderer, target = renderer.composer.renderTarget1, before = r.getRenderTarget();
+  const far = camera.clone();
+  far.position.y = 1e6;
+  target.scissor.set(0, 0, 1, 1);
+  target.scissorTest = true;
+  r.setRenderTarget(target);
+  r.render(world.scene, far);
+  r.setRenderTarget(before);
+  r.shadowMap.autoUpdate = false;
+  target.scissorTest = false;
+  target.scissor.set(0, 0, target.width, target.height);
+}
+
+/**
+ * Cast only the shadows that can fall inside the picture. A caster is left out when all of it stands outside one side of
+ * the view and the light leads no nearer to that side. (On the tree top, the crown's dome is behind the camera and casts
+ * backwards; its shadow alone took over a second to draw.) `trimScenery` does the same for the copies in instanced meshes.
+ */
+function trimCasters(world: BuiltWorld, camera: THREE.Camera) {
+  const { view, down } = sight(world, camera);
+  const sides = view.planes.filter((p) => p.normal.dot(down) <= 0);
+  const v = new THREE.Vector3();
+  world.scene.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh || !mesh.castShadow || !mesh.frustumCulled || (o as THREE.InstancedMesh).isInstancedMesh || (o as THREE.SkinnedMesh).isSkinnedMesh) return;
+    const at = mesh.geometry.attributes.position;
+    let outside = sides;
+    for (let i = 0; i < at.count; i++) {
+      v.fromBufferAttribute(at, i).applyMatrix4(mesh.matrixWorld);
+      outside = outside.filter((p) => p.distanceToPoint(v) < 0);
+      if (!outside.length) return;
+    }
+    mesh.castShadow = false;
   });
 }
 
