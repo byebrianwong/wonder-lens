@@ -25,6 +25,12 @@ export interface RideViewOptions {
   settle?: number;
 }
 
+/**
+ * The share of a scene's materials drawn ahead of the picture. On one core a tenth splits the work of the slowest
+ * views (the Dream garden's three) about evenly, 6 to 10 s in each step; with none of it ahead, `play` took 13 to 15 s.
+ */
+const AHEAD = 0.1;
+
 const drawn = new WeakMap<HTMLElement, Promise<void>>();
 
 /** Resolves once a ride view's canvas has its picture. Stories await this in `play`, and Chromatic waits for `play`. */
@@ -72,13 +78,51 @@ export function rideView(def: WorldDef, o: RideViewOptions): HTMLElement {
 
   trimShaders(world);
   renderer.setScene(world.scene, rig.camera);
-  // The first frame compiles every shader, which takes seconds in a software renderer.
-  // Draw it after the story has rendered, so it counts against the play step's time instead.
+  // The first frame compiles every shader, which takes seconds in a software renderer. Chromatic allows a story 15 s to
+  // render and 15 s more for `play` (chromatic.com/docs/delay), so part of that work is done here and the rest in `play`.
+  drawAhead(world, renderer, rig.camera);
   let disposed = false;
   drawn.set(canvas, new Promise<void>((resolve) => setTimeout(() => { if (!disposed) renderer.render(t); resolve(); }, 0)));
 
   holdStage(() => { disposed = true; world.dispose(); renderer.dispose(); });
   return canvas;
+}
+
+/**
+ * Do part of the first frame's work, and wait until it is done: the shadow map, the baked sky if the world has one, and
+ * the shaders of the scene's first few materials. Those are drawn into a single pixel, which compiles them and costs
+ * little else. The picture itself is drawn in full afterwards. (Water that mirrors the baked sky needs it made before
+ * the frame begins, too.)
+ */
+function drawAhead(world: BuiltWorld, renderer: Renderer, camera: THREE.Camera) {
+  const r = renderer.renderer, target = renderer.composer.renderTarget1, before = r.getRenderTarget();
+  target.scissor.set(0, 0, 1, 1);
+  target.scissorTest = true;
+  r.setRenderTarget(target);
+
+  // The shadow map and the baked sky, through a camera that looks the same way from too far off to see anything else.
+  // Nothing moves before the picture, so the shadow map is drawn only once.
+  const nowhere = camera.clone();
+  nowhere.position.y = 1e6;
+  r.render(world.scene, nowhere);
+  r.shadowMap.autoUpdate = false;
+
+  const worn = new Map<THREE.Object3D, THREE.Material>();
+  world.scene.traverseVisible((o) => {
+    const m = (o as THREE.Mesh).material;
+    if (m) worn.set(o, Array.isArray(m) ? m[0] : m);
+  });
+  const materials = [...new Set(worn.values())];
+  const later = new Set(materials.slice(Math.ceil(materials.length * AHEAD)));
+  const masks = new Map<THREE.Object3D, number>();
+  for (const [o, m] of worn) if (later.has(m)) { masks.set(o, o.layers.mask); o.layers.mask = 0; }
+  r.render(world.scene, camera);
+  for (const [o, mask] of masks) o.layers.mask = mask;
+
+  r.readRenderTargetPixels(target, 0, 0, 1, 1, new Uint16Array(4)); // (returns once everything before it is drawn)
+  target.scissorTest = false;
+  target.scissor.set(0, 0, target.width, target.height);
+  r.setRenderTarget(before);
 }
 
 /**
