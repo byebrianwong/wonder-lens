@@ -18,11 +18,15 @@ import { cloudNoiseTexture } from './Noise3D';
  * halos round edges). `ATMOSPHERE_COMPOSITE` is the GLSL that joins it.
  */
 
-/** A slab of cloud in the world. `hole` keeps an ellipse clear (a hill or a tree standing up through it). */
+/**
+ * A slab of cloud in the world. `hole` keeps an ellipse clear (a hill or a tree standing up through it). `banks` piles
+ * the cloud up on both sides, between `from` and `to` metres left and right of the hole, by `rise` (0..1) of the slab.
+ */
 export interface CloudLayer {
   bottom: number;
   top: number;
   hole: { x: number; z: number; rx: number; rz: number };
+  banks?: { from: number; to: number; rise: number };
 }
 
 const VERT = /* glsl */ `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 1.0, 1.0); }`;
@@ -33,7 +37,7 @@ const MAIN_FRAG = /* glsl */ `
   uniform float uAo; uniform float uMist; uniform float uMistTop; uniform float uCloud;
   uniform vec3 uSunDir; uniform sampler2DShadow tShadow; uniform mat4 uShadowMatrix; uniform float uHasShadow;
   uniform float uSteps;
-  uniform vec4 uLayer; uniform vec4 uHole; uniform highp sampler3D tNoise;
+  uniform vec4 uLayer; uniform vec4 uHole; uniform vec3 uBanks; uniform highp sampler3D tNoise;
   varying vec2 vUv;
 
   float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
@@ -89,19 +93,45 @@ const MAIN_FRAG = /* glsl */ `
     return uMist * h * smoothstep(0.22, 0.72, n) * 1.9;
   }
 
-  float cloudAt(vec3 p, float detail) {
+  float gap;  // how far the march can go from the last sample before it could meet cloud, in metres
+  float form; // the last sample before it was made into a density: above 0 inside the cloud, below 0 outside
+  float slope; // how steeply the ray being marched climbs or falls, 0..1
+  float fold; // how deep in a crease between two billows it was, 0..1
+  // away: how far off the sample is, which decides the billows it gets; negative asks for the plain shape
+  float cloudAt(vec3 p, float away) {
+    fold = 0.45; gap = 2.0; form = -0.2;
     float h = (p.y - uLayer.x) / (uLayer.y - uLayer.x);
     if (h < 0.0 || h > 1.0) return 0.0;
     vec3 q = vec3(p.x + uTime * 0.55, p.y * 1.25, p.z + uTime * 0.25);
-    float big = texture(tNoise, vec3(q.xz * 0.00235, 0.31).xzy).r;
-    float n = texture(tNoise, q * 0.0092).r;
+    float big = textureLod(tNoise, vec3(q.xz * 0.00235, 0.31).xzy, 0.0).r;
+    float n = textureLod(tNoise, q * 0.0092, 0.0).r;
     // a level floor of cloud with rounded heaps standing up out of it where the big noise is high
-    float topH = mix(0.3, 1.0, smoothstep(0.36, 0.66, big));
+    float topH = min(mix(0.3, 1.0, smoothstep(0.36, 0.66, big)) + uBanks.z * smoothstep(uBanks.x, uBanks.y, abs(p.x - uHole.x)), 1.0);
     float shape = n * 0.62 + big * 0.38 - 0.27 - 0.5 * smoothstep(topH * 0.3, topH, h) - 0.25 * (1.0 - smoothstep(0.0, 0.14, h));
-    if (detail > 0.5) shape -= texture(tNoise, q * 0.041).g * 0.13;
     vec2 hd = (p.xz - uHole.xy) / uHole.zw;
     shape -= 1.0 - smoothstep(0.86, 1.12, length(hd) + (n - 0.5) * 0.35);
-    return clamp(shape * 5.5, 0.0, 1.0);
+    // billows on billows: round lobes about 14, 5, 2 and 0.8 m across with creases between them. Each size gives way
+    // before it gets too small to see, where it would only be grain. (None deep inside, where the cloud is solid
+    // whatever they take off.)
+    float room = away >= 0.0 ? 0.12 : 0.0;
+    // the shape changes quickly with height and slowly along the level, so a flat ray can take long steps
+    float rate = 0.03 + slope * 0.036 / topH;
+    gap = max(-shape - room, 0.0) / rate;
+    if (away >= 0.0 && shape > -room && shape < 0.3) {
+      vec4 w = vec4(0.46, 0.3, 0.19, 0.12) * (1.0 - smoothstep(vec4(500.0, 130.0, 45.0, 14.0), vec4(900.0, 330.0, 120.0, 42.0), vec4(away)));
+      // the bigger ones first; the smaller ones only where they can still decide something
+      float mean = 0.52, lobes = (textureLod(tNoise, q * 0.0105, 0.0).g - mean) * w.x;
+      if (w.y > 0.0) lobes += (textureLod(tNoise, q * 0.028 + 0.3, 0.0).g - mean) * w.y;
+      if (abs(shape + lobes * 0.52) < 0.09) {
+        if (w.z > 0.0) lobes += (textureLod(tNoise, q * 0.07 + 0.6, 0.0).g - mean) * w.z;
+        if (w.w > 0.0) lobes += (textureLod(tNoise, q * 0.17 + 0.1, 0.0).g - mean) * w.w;
+      }
+      fold = 0.45 - lobes;
+      shape += lobes * 0.52;
+      gap = max(-shape, 0.0) / (rate + dot(w, vec4(0.03, 0.08, 0.19, 0.45)));
+    }
+    form = shape;
+    return clamp(shape * 9.0, 0.0, 1.0);
   }
 
   void main() {
@@ -156,31 +186,56 @@ const MAIN_FRAG = /* glsl */ `
       float a0 = (uLayer.x - ro.y) * inv, a1 = (uLayer.y - ro.y) * inv;
       float t0 = max(min(a0, a1), 0.0), t1 = min(max(a0, a1), min(isSky ? 1500.0 : len, 1500.0));
       if (t1 > t0) {
-        float n = floor(40.0 * uSteps + 0.5);
+        const float n = 64.0;
         float g = 0.55;
         float phase = 0.62 + (1.0 - g * g) / pow(1.0 + g * g - 2.0 * g * mu, 1.5) * 0.3;
-        // steps grow with distance: fine near the eye, long towards the horizon
-        float span = t1 - t0;
-        float ex = span > 200.0 ? 2.0 : 1.35;
-        float tp = t0;
-        for (int i = 0; i < 40; i++) {
-          if (float(i) >= n) break;
-          float f = (float(i) + jitter) / n;
-          float t = t0 + span * pow(f, ex);
-          float dt = max(t - tp, span / n * 0.2); tp = t;
+        float t = t0 + jitter * min(0.5 + t0 * 0.01, t1 - t0), went = 0.0, was = -0.2, depth = 1.0;
+        bool inside = false;
+        slope = abs(rd.y);
+        for (int i = 0; i < 64; i++) {
+          if (t > t1) break;
           vec3 p = ro + rd * t;
-          float den = cloudAt(p, t < 220.0 ? 1.0 : 0.0);
-          if (den > 0.004) {
-            float shade = cloudAt(p + uSunDir * 3.0, 0.0) * 3.0 + cloudAt(p + uSunDir * 8.0, 0.0) * 6.0;
+          float den = cloudAt(p, t);
+          if (den > 0.0 && !inside && i > 0) {
+            // just stepped into a cloud: go back to about where its surface is, so it is not smeared over a step's length
+            float back = t - went * form / max(form - was, 1e-3) * 0.9;
+            float d2 = cloudAt(ro + rd * back, back);
+            if (d2 > 0.0) { t = back; den = d2; } else { t = mix(back, t, 0.4); den *= 0.5; }
+            p = ro + rd * t;
+          }
+          was = form;
+          inside = den > 0.0;
+          // short steps inside, and as long as the clear air allows outside
+          depth = inside ? depth * 1.25 : 1.0;
+          float dt = inside ? (0.35 + t * 0.009) / uSteps * depth : max(gap, min((0.5 + t * 0.013) / uSteps, 2.0 + t * 0.045 / uSteps));
+          // from half way on, never so short that the steps left could not reach the end (each a little longer than the last)
+          float left = max(n - 2.0 - float(i), 1.0);
+          if (!inside && left < n * 0.5) { float tt = max(t, 1.0); dt = max(dt, tt * (pow(max(t1 / tt, 1.0), 1.0 / left) - 1.0)); }
+          if (inside) {
+            float soft = fold;
+            float shade = cloudAt(p + uSunDir * 4.5, t * 2.0 + 30.0) * 4.0 + cloudAt(p + uSunDir * 13.0, -1.0) * 9.0;
+            shade += uSteps > 0.9 ? cloudAt(p + uSunDir * 1.4, t) * 1.6 : den * 1.2;
             float h = clamp((p.y - uLayer.x) / (uLayer.y - uLayer.x), 0.0, 1.0);
-            // light through the cloud towards the light, plus what bounces about inside it
-            float lit = exp(-shade * 0.34) * 0.9 + 0.12 * exp(-shade * 0.08);
-            lit *= phase * mix(0.55, 1.0, smoothstep(0.0, 0.5, h));
-            float a = 1.0 - exp(-den * dt * 0.34 * uCloud);
+            // light through the cloud towards the light, plus what bounces about inside it; creases get less of both
+            float lit = 0.8 * exp(-shade * 0.6) + 0.26 * exp(-shade * 0.13) + 0.04;
+            lit *= phase * mix(0.55, 1.0, smoothstep(0.0, 0.5, h)) * (1.35 - 0.95 * soft);
+            float a = 1.0 - exp(-den * dt * 1.0 * uCloud);
             light += trans * a * lit;
             trans *= 1.0 - a;
-            if (trans < 0.015) break;
+            if (trans < 0.04) break;
           }
+          // look once more right in front of whatever the ray ends on
+          if (t + dt > t1 && t < t1 - 1.0) dt = t1 - t - 0.1;
+          t += dt; went = dt;
+        }
+        if (trans < 0.04) { light /= 1.0 - trans; trans = 0.0; }
+        else if (t < t1 - 1.0) {
+          // out of steps in thin cloud: such a ray is skimming the tops, and would meet one sooner or later. Say it
+          // does at the height of the lower ones, lighter where a heap stands and darker in the hollows.
+          float to = clamp((mix(uLayer.x, uLayer.y, 0.4) - ro.y) * inv, t, t1);
+          cloudAt(ro + rd * to, to);
+          light += trans * phase * (0.42 + 1.1 * clamp(form, -0.22, 0.22) - 0.5 * (fold - 0.45));
+          trans = 0.0;
         }
       }
     }
@@ -190,17 +245,19 @@ const MAIN_FRAG = /* glsl */ `
 
 /** A 4x4 blur that stays on one surface: it removes the grain of the jittered samples. */
 const BLUR_FRAG = /* glsl */ `
-  uniform sampler2D tIn; uniform vec2 uTexel; varying vec2 vUv;
+  uniform sampler2D tIn; uniform vec2 uTexel; uniform float uCrisp; varying vec2 vUv;
   void main() {
     vec4 c = texture2D(tIn, vUv);
-    vec3 sum = vec3(0.0); float ws = 0.0;
+    vec3 sum = vec3(0.0); vec2 ws = vec2(0.0);
     float tol = 0.06 * c.a + 0.15;
     for (int y = -2; y < 2; y++) for (int x = -2; x < 2; x++) {
       vec4 s = texture2D(tIn, vUv + (vec2(float(x), float(y)) + 0.5) * uTexel);
       float w = 1.0 / (1.0 + pow(abs(s.a - c.a) / tol, 2.0) * 4.0);
-      sum += s.rgb * w; ws += w;
+      // the cloud layer has little grain, and shapes worth keeping: blend only what is already alike
+      float v = w / (1.0 + uCrisp * pow((s.g - c.g) / (0.03 + 0.1 * c.g), 2.0));
+      sum += s.rgb * vec3(w, v, v); ws += vec2(w, v);
     }
-    gl_FragColor = vec4(sum / ws, c.a);
+    gl_FragColor = vec4(sum / ws.xyy, c.a);
   }
 `;
 
@@ -248,12 +305,12 @@ export class Atmosphere {
         tDepth: { value: null }, uSteps: { value: 1 }, uProj: { value: new THREE.Matrix4() }, uProjInv: { value: new THREE.Matrix4() }, uCamWorld: { value: new THREE.Matrix4() },
         uTexel: { value: new THREE.Vector2() }, uTime: { value: 0 }, uAo: { value: 0 }, uMist: { value: 0 }, uMistTop: { value: 4 }, uCloud: { value: 0 },
         uSunDir: { value: new THREE.Vector3(0, 1, 0) }, tShadow: { value: null }, uShadowMatrix: { value: new THREE.Matrix4() }, uHasShadow: { value: 0 },
-        uLayer: { value: new THREE.Vector4(0, 1, 0, 0) }, uHole: { value: new THREE.Vector4(0, 0, 1, 1) }, tNoise: { value: null },
+        uLayer: { value: new THREE.Vector4(0, 1, 0, 0) }, uHole: { value: new THREE.Vector4(0, 0, 1, 1) }, uBanks: { value: new THREE.Vector3(0, 1, 0) }, tNoise: { value: null },
       },
       vertexShader: VERT, fragmentShader: MAIN_FRAG, depthTest: false, depthWrite: false, toneMapped: false,
     });
     this.blur = new THREE.ShaderMaterial({
-      uniforms: { tIn: { value: this.raw.texture }, uTexel: { value: new THREE.Vector2() } },
+      uniforms: { tIn: { value: this.raw.texture }, uTexel: { value: new THREE.Vector2() }, uCrisp: { value: 0 } },
       vertexShader: VERT, fragmentShader: BLUR_FRAG, depthTest: false, depthWrite: false, toneMapped: false,
     });
   }
@@ -274,10 +331,12 @@ export class Atmosphere {
     u.tNoise.value = cloudNoiseTexture();
     const map = this.sun?.shadow.map?.depthTexture ?? null;
     u.tShadow.value = map; u.uHasShadow.value = map ? 1 : 0;
+    this.blur.uniforms.uCrisp.value = u.uCloud.value;
     if (this.sun) u.uShadowMatrix.value.copy(this.sun.shadow.matrix);
     if (this.layer) {
       const L = this.layer;
       u.uLayer.value.set(L.bottom, L.top, 0, 0); u.uHole.value.set(L.hole.x, L.hole.z, L.hole.rx, L.hole.rz);
+      u.uBanks.value.set(L.banks?.from ?? 0, L.banks?.to ?? 1, L.banks?.rise ?? 0);
     }
     const prev = r.getRenderTarget();
     this.quad.material = this.main; r.setRenderTarget(this.raw); this.quad.render(r);

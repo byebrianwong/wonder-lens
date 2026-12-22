@@ -64,7 +64,7 @@ export function buildGarden(ctx: SetContext): BuiltSet {
   own.add(tree.group);
   const light = worldLight(scene);
   const moonDir0 = new THREE.Vector3(-0.38, 0.42, -0.82).normalize();
-  const night = buildNightSky(moonDir0, ctx.lowDetail ? 1536 : 2048);
+  const night = buildNightSky(moonDir0, ctx.lowDetail ? 1536 : undefined);
   own.add(night.group);
   const moon = buildMoon(4.6);
   own.add(moon.group);

@@ -8,9 +8,10 @@ import { cloudNoiseTexture } from '../../../engine/Noise3D';
  *
  * The clouds are volumetric, but they are marched only once, into a picture of the whole sky (azimuth across,
  * height up), the first time the sky is drawn. A small survey of the sky comes first and finds the stretch of each
- * ray that has cloud on it, so the fine march skips clear air. The game draws one frame of everything while the loading card is
- * up (Renderer.precompileShadows), so that happens before the ride starts. After that a cloud costs one texture
- * read. The picture holds how much moonlight and how much sky light each cloud scatters, not colours, so it still
+ * ray that has cloud on it, so the fine march skips clear air. How long that takes also decides how big the picture
+ * is, so a fast graphics card gets sharp clouds and a slow one does not keep the rider waiting. The game draws one
+ * frame of everything while the loading card is up (Renderer.precompileShadows), so all this happens before the ride
+ * starts. After that a cloud costs a few texture reads. The picture holds how much moonlight and how much sky light each cloud scatters, not colours, so it still
  * follows the lighting keys.
  */
 
@@ -19,48 +20,59 @@ const TOP = 0.95; // radians above the horizon the picture reaches
 const BAKE_FRAG = /* glsl */ `
   uniform highp sampler3D tNoise; uniform vec3 uMoon; uniform sampler2D tSurvey; varying vec2 vUv;
   const float R0 = 1400.0; // a small planet (km), so the cloud layer curves down to the horizon soon enough
-  const float BASE = 1.0, TOPS = 7.6;
+  const float BASE = 1.0, TOPS = 10.4;
   // no mip level: there is none to pick inside a march, and working one out costs as much as the read
   vec4 noise(vec3 p) { return textureLod(tNoise, p, 0.0); }
   float base(vec3 p) { return noise(p).r; }
   // height above the ground, 0 at the foot of the clouds and 1 at the highest top
   float level(vec3 p) { return (length(p + vec3(0.0, R0, 0.0)) - R0 - BASE) / (TOPS - BASE); }
   float gap; // how far outside a cloud the last sample was, roughly in km
+  float crease; // how deep in a crease between two billows it was, 0..1
+  const float BULGE = 0.15; // how far the billows can stand out from the plain shape
+  // detail: 1 with the billows, 0 the plain shape, -1 the plain shape swollen by as much as any billow could
   float density(vec3 p, float detail) {
     float h = level(p);
     gap = 0.8;
     if (h < 0.0 || h > 1.0) return 0.0;
     // where clouds stand: heaps in a wide ring round the valley, with clear sky overhead, and low ones under the moon
     float r = length(p.xz);
-    float cover = noise(vec3(p.xz * 0.0135 + 0.37, 0.77)).r * 0.66 + noise(vec3(p.zx * 0.041 + 0.12, 0.13)).r * 0.34;
-    cover -= 0.6 * (1.0 - smoothstep(9.0, 17.0, r)) - 0.05 * smoothstep(20.0, 45.0, r);
-    float tower = smoothstep(0.4, 0.66, cover);
+    float knots = noise(vec3(p.zx * 0.041 + 0.12, 0.13)).r;
+    float cover = noise(vec3(p.xz * 0.0135 + 0.37, 0.77)).r * 0.66 + knots * 0.34;
+    cover -= 0.55 * (1.0 - smoothstep(8.0, 23.0, r)) - 0.06 * smoothstep(20.0, 45.0, r);
+    float tower = smoothstep(0.36, 0.72, cover);
     float under = smoothstep(0.86, 0.99, dot(p.xz, normalize(uMoon.xz)) / max(r, 0.01));
-    float top = mix(0.16, 1.0, tower * tower) * (1.0 - 0.62 * under);
+    float top = mix(0.16, 1.0, tower * tower) * mix(0.62, 1.0, smoothstep(0.38, 0.6, knots)) * (1.0 - 0.62 * under);
     gap = 0.45;
     if (h > top * 1.15) return 0.0;
     float k = h / top;
-    float shape = base(p * 0.095 + 0.4) * 0.55 + base(p * 0.23) * 0.3 + base(p * 0.55 + 0.7) * 0.15;
+    float shape = base(p * 0.095 + 0.4) * 0.6 + base(p * 0.23) * 0.4;
     // flat underneath, widest a little way up, heaped and narrowing towards the top
-    float s = tower * 0.75 + shape * 0.95 - 0.74 - 0.5 * k * k - 0.35 * (1.0 - smoothstep(0.0, 0.07, h / 0.6))
-      - 0.9 * (1.0 - smoothstep(9.2, 11.5, r)); // none so near that the march would start inside it
-    // (deep inside, where the cloud is at its thickest whatever the detail takes off, there is no need for it)
-    if (detail > 0.5 && s > -0.12 && s < 0.34) s -= (noise(p * 0.62).g * 0.11 + noise(p * 1.7).g * 0.05) * (0.35 + 0.65 * min(k, 1.0));
-    gap = clamp(-s * 2.2, 0.0, 0.8);
-    return clamp(s * 6.0, 0.0, 1.0);
+    float s = tower * 0.82 + shape * 1.4 - 0.93 - 0.7 * k * k * k - 0.35 * (1.0 - smoothstep(0.0, 0.07, h / 0.6))
+      - 1.0 * (1.0 - smoothstep(7.0, 12.0, r)); // none so near that the march would start inside it
+    if (detail < -0.5) s += BULGE;
+    gap = clamp((-s - (detail > 0.5 ? BULGE : 0.0)) * 0.7, 0.0, 0.8); // (walls are steep: longer steps would jump into them)
+    // billows on billows: round lobes of four sizes with sharp creases between them
+    // (deep inside, where the cloud is solid whatever the creases take off, there is no need for them)
+    crease = 0.3;
+    if (detail > 0.5 && s > -BULGE && s < 0.4) {
+      crease = 1.0 - noise(p * 0.15).g * 0.56 - noise(p * 0.4 + 0.3).g * 0.29 - noise(p * 1.05 + 0.6).g * 0.11 - noise(p * 2.7 + 0.1).g * 0.04;
+      s -= (crease - 0.45) * (0.42 + 0.2 * min(k, 1.0));
+      gap = max(-s * 0.6, 0.0);
+    }
+    return clamp(s * 15.0, 0.0, 1.0);
   }
   void main() {
     float az = (vUv.x - 0.5) * 6.2831853, el = pow(vUv.y, 1.5) * ${TOP.toFixed(2)};
     vec3 d = vec3(sin(az) * cos(el), sin(el), -cos(az) * cos(el));
-    // where the ray enters and leaves the cloud layer (nothing stands nearer than 9 km)
+    // where the ray enters and leaves the cloud layer (nothing stands nearer than 8 km)
     float b = R0 * d.y, t0 = -b + sqrt(b * b + 2.0 * R0 * BASE + BASE * BASE), t1 = -b + sqrt(b * b + 2.0 * R0 * TOPS + TOPS * TOPS);
-    t0 = max(t0, 9.0); t1 = min(t1, t0 + 46.0);
+    t0 = max(t0, 8.0); t1 = min(t1, t0 + 46.0);
   #ifdef SURVEY
-    // where the first and the last cloud on this ray are; without the fine detail, which only ever eats into a cloud
+    // where the first and the last cloud on this ray could be
     float first = 1e3, last = 0.0;
     for (float t = t0; t < t1; ) {
-      if (density(d * t, 0.0) > 0.0) { first = min(first, t); last = t; }
-      t += max(gap * 0.7, 0.3);
+      if (density(d * t, -1.0) > 0.0) { first = min(first, t); last = t; }
+      t += max(gap, 0.2);
     }
     gl_FragColor = vec4(first, last, 0.0, 1.0);
   #else
@@ -71,29 +83,38 @@ const BAKE_FRAG = /* glsl */ `
       vec2 s = texture2D(tSurvey, vUv + (vec2(i % 3, i / 3) - 1.0) * cell).xy;
       first = min(first, s.x); last = max(last, s.y);
     }
-    t0 = max(t0, first - 0.8); t1 = min(t1, last + 0.8);
+    t0 = max(t0, first - 0.35); t1 = min(t1, last + 0.35);
     float mu = dot(d, uMoon);
     // strong forward scattering for silver edges near the moon, plus some light back the way it came
     float phase = 0.6 + 0.34 * (1.0 - 0.49) / pow(1.49 - 1.4 * mu, 1.5) + 0.2 * max(-mu, 0.0);
     float T = 1.0, lit = 0.0, amb = 0.0, dist = 0.0;
     // short steps inside a cloud and close to one, long ones through clear air
-    float t = t0 + FINE * (0.7 + t0 * 0.022) * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    float t = t0 + FINE * (0.6 + t0 * 0.03) * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    float step0 = 0.0; bool inside = false;
     for (int i = 0; i < STEPS; i++) {
       if (t > t1) break;
       vec3 p = d * t;
       float den = density(p, 1.0);
-      float dt = max(gap, FINE * (0.7 + t * 0.022));
-      t += dt;
-      if (den <= 0.0) continue;
-      // how much cloud stands between here and the moon
+      if (den > 0.0 && !inside) {
+        // just stepped into a cloud: go back to where its surface is, so it is not smeared over the length of a step
+        float out0 = t - step0, in0 = t;
+        for (int k = 0; k < 3; k++) { float m = 0.5 * (out0 + in0); if (density(d * m, 1.0) > 0.0) in0 = m; else out0 = m; }
+        t = in0; p = d * t; den = density(p, 1.0);
+      }
+      inside = den > 0.0;
+      float dt = max(gap, FINE * (0.6 + t * 0.03)), fold = crease;
+      t += dt; step0 = dt;
+      if (!inside) continue;
+      // how much cloud stands between here and the moon, and between here and the open sky
       float od = 0.0;
-      for (int k = 0; k < 5 && od < 4.0; k++) { float s = 0.13 * pow(1.9, float(k)); od += density(p + uMoon * s * 1.4, k < 2 ? 1.0 : 0.0) * s; }
-      float a = 1.0 - exp(-den * dt * 3.4);
+      for (int k = 0; k < 5 && od < 3.0; k++) { float s = 0.05 * pow(2.1, float(k)); od += density(p + uMoon * s * 1.45, k < 3 ? 1.0 : 0.0) * s; }
+      float over = density(p + vec3(0.0, 0.22, 0.0), 1.0) * 0.25 + density(p + vec3(0.0, 0.8, 0.0), 0.0) * 0.6;
+      float a = 1.0 - exp(-den * dt * 11.0);
       float h = clamp(level(p), 0.0, 1.0);
-      // light straight through, light that has bounced about, and a darker skin where the cloud faces the light
-      float beam = exp(-od * 2.4) + 0.26 * exp(-od * 0.6);
-      lit += T * a * beam * phase * (1.0 - 0.5 * exp(-den * 3.0) * (1.0 - max(mu, 0.0)));
-      amb += T * a * mix(0.45, 1.0, sqrt(h)) * (0.6 + 0.4 * exp(-od));
+      // light straight through, and light that has bounced about more and more on the way
+      float beam = 0.66 * exp(-od * 8.0) + 0.42 * exp(-od * 1.9) + 0.09 * exp(-od * 0.35);
+      lit += T * a * beam * phase * (1.0 - 0.45 * fold);
+      amb += T * a * mix(0.45, 1.0, sqrt(h)) * (0.35 + 0.65 * exp(-over * 1.6)) * (1.25 - 0.75 * fold);
       dist += T * a * t;
       T *= 1.0 - a;
       if (T < 0.03) break;
@@ -154,14 +175,14 @@ const STAR_FRAG = /* glsl */ `
 `;
 
 const CLOUD_FRAG = /* glsl */ `
-  uniform sampler2D tClouds; uniform highp sampler3D tNoise; uniform vec3 uMoonCol; uniform vec3 uAmb; uniform vec3 uHaze; uniform float uAmount; uniform float uDrift; varying vec3 vDir;
+  uniform sampler2D tClouds; uniform highp sampler3D tNoise; uniform vec3 uMoonCol; uniform vec3 uAmb; uniform vec3 uHaze; uniform float uAmount; uniform float uDrift; uniform vec2 uTexel; varying vec3 vDir;
   void main() {
     vec3 d = normalize(vDir);
     if (d.y < 0.0) discard;
     float el = asin(clamp(d.y, 0.0, 1.0));
-    // the picture is coarser than the screen: a small ragged shift of where it is read gives its edges finer wisps
+    // where the picture is coarser than the screen, a ragged shift of a texel or two gives its edges finer wisps
     vec2 rag = texture(tNoise, d * 9.0).rg + 0.6 * texture(tNoise, d * 23.0 + 0.3).rg - 0.8;
-    vec2 at = vec2(atan(d.x, -d.z) / 6.2831853 + 0.5 + uDrift, pow(el / ${TOP.toFixed(2)}, 1.0 / 1.5)) + rag * vec2(0.0011, 0.0055);
+    vec2 at = vec2(atan(d.x, -d.z) / 6.2831853 + 0.5 + uDrift, pow(el / ${TOP.toFixed(2)}, 1.0 / 1.5)) + rag * uTexel * 2.2;
     vec4 c = texture2D(tClouds, vec2(fract(at.x), clamp(at.y, 0.0, 1.0)));
     c.rga *= 1.0 - smoothstep(${(TOP - 0.3).toFixed(2)}, ${TOP.toFixed(2)}, el);
     if (c.a < 0.004) discard;
@@ -182,16 +203,18 @@ export interface NightSky {
   update(t: number, camPos: THREE.Vector3, sky: { midColor: { value: THREE.Color }; topColor: { value: THREE.Color }; sunColor: { value: THREE.Color }; sunDir: { value: THREE.Vector3 } }, haze: THREE.Color): void;
 }
 
-/** `moon` is the direction the clouds are lit from; `width` the size of the cloud picture. */
-export function buildNightSky(moon: THREE.Vector3, width = 2048): NightSky {
+/**
+ * `moon` is the direction the clouds are lit from. `width` is the size of the cloud picture; left out, it depends on
+ * how fast the machine is: a full-HD screen shows about 4800 pixels to the whole circle, and a zoomed view more.
+ */
+export function buildNightSky(moon: THREE.Vector3, width?: number): NightSky {
   const group = new THREE.Group();
-  const height = Math.round(width / 5);
-  const target = new THREE.WebGLRenderTarget(width, height, { type: THREE.HalfFloatType, depthBuffer: false, wrapS: THREE.RepeatWrapping, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
+  const target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false, wrapS: THREE.RepeatWrapping, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
   const noise = cloudNoiseTexture();
   const dome = new THREE.SphereGeometry(1250, 40, 20);
   const starU = { uTime: { value: 0 }, uMoon: { value: moon.clone() }, uAmount: { value: 1 }, tNoise: { value: noise } };
   const cloudU = {
-    tClouds: { value: target.texture }, tNoise: { value: noise }, uMoonCol: { value: new THREE.Color() }, uAmb: { value: new THREE.Color() }, uHaze: { value: new THREE.Color() }, uAmount: { value: 1 }, uDrift: { value: 0 },
+    tClouds: { value: target.texture }, tNoise: { value: noise }, uMoonCol: { value: new THREE.Color() }, uAmb: { value: new THREE.Color() }, uHaze: { value: new THREE.Color() }, uAmount: { value: 1 }, uDrift: { value: 0 }, uTexel: { value: new THREE.Vector2() },
   };
   const common = { side: THREE.BackSide, depthWrite: false, transparent: true, fog: false } as const;
   const stars = new THREE.Mesh(dome, new THREE.ShaderMaterial({ ...common, uniforms: starU, vertexShader: DOME_VERT, fragmentShader: STAR_FRAG, blending: THREE.AdditiveBlending }));
@@ -210,17 +233,35 @@ export function buildNightSky(moon: THREE.Vector3, width = 2048): NightSky {
       defines, uniforms: { tNoise: { value: noise }, uMoon: { value: moon.clone().normalize() }, tSurvey: { value: null as THREE.Texture | null } },
       vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }', fragmentShader: BAKE_FRAG, depthTest: false, depthWrite: false, toneMapped: false,
     });
-    const find = pass({ SURVEY: 1 }), mat = pass({ STEPS: 200, FINE: '0.13' });
-    mat.uniforms.tSurvey.value = survey.texture;
+    const find = pass({ SURVEY: 1 });
     const quad = new FullScreenQuad(find);
     const prev = r.getRenderTarget();
     const shadows = r.shadowMap.autoUpdate;
     r.shadowMap.autoUpdate = false;
+    const wait = () => r.readRenderTargetPixels(survey, 0, 0, 1, 1, new Uint16Array(4));
     r.setRenderTarget(survey);
+    if (!width) {
+      // the first draw compiles the shader; the second is timed, and the picture takes about 100 times as long at 6144
+      survey.scissorTest = true; survey.scissor.set(0, 0, 1, 1); r.setRenderTarget(survey);
+      quad.render(r); wait();
+      survey.scissorTest = false; r.setRenderTarget(survey);
+    }
+    const t0 = performance.now();
     quad.render(r);
+    if (!width) {
+      wait();
+      const ms = performance.now() - t0;
+      width = ms < 8 ? 6144 : ms < 30 ? 4096 : 1536;
+    }
+    const height = Math.round(width / 5);
+    target.setSize(width, height);
+    cloudU.uTexel.value.set(1 / width, 1 / height);
+    // the finest steps are worth taking only where the picture is big enough to show them
+    const mat = pass({ STEPS: 260, FINE: width > 2048 ? '0.045' : '0.075' });
+    mat.uniforms.tSurvey.value = survey.texture;
     quad.material = mat;
     // in strips, so no single draw keeps the GPU busy for long
-    const strips = 16;
+    const strips = Math.ceil(width / 128);
     target.scissorTest = true;
     for (let i = 0; i < strips; i++) {
       const x0 = Math.floor((width * i) / strips), x1 = Math.floor((width * (i + 1)) / strips);

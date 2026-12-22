@@ -19,7 +19,8 @@ import { paddyWater, type PaddyWater } from './paddyWater';
  * Catbus lands when it jumps off the last pole.
  *
  * Ground behind z -290 is kept in its own group (`back`): the garden scene's own ground reaches that far, so
- * this part is only shown once the garden has gone (while the screen is washed out in the cloud).
+ * this part is only shown once the garden has gone (while the screen is washed out in the cloud). The hills on both
+ * sides there are in a third group (`hills`): they stand up out of the sea of cloud, so they are needed sooner.
  */
 
 export const LANE = { y: 0.55, half: 2.3, off: -3.6 };
@@ -57,6 +58,8 @@ export interface Land {
   group: THREE.Group;
   /** ground behind z -290 (where the garden scene's ground is); show it only once the garden is hidden */
   back: THREE.Group;
+  /** the hills left and right of `back`; show them as soon as the garden's own valley is hidden */
+  hills: THREE.Group;
   /** ground height: the solid ground, or the mud under a paddy's water */
   heightAt(x: number, z: number): number;
   /** where a thrown acorn comes down: a paddy's water surface or the ground */
@@ -90,7 +93,7 @@ export function baseHeight(x: number, z: number) {
 }
 
 export function buildLand(road: Road, rng: Rng): Land {
-  const group = new THREE.Group(), back = new THREE.Group();
+  const group = new THREE.Group(), back = new THREE.Group(), hills = new THREE.Group();
 
   // ---------- the lane: left of the power line, straight on behind the dive ----------
   const laneCache = new Map<number, number>();
@@ -266,8 +269,8 @@ export function buildLand(road: Road, rng: Rng): Land {
   // behind z -290, under the dive, where the garden scene's ground reaches
   terrain({ xMin: -172, xMax: 172, zMin: -290, zMax: -236, res: 2, chunk: 86, sample: true }, back);
   terrain({ xMin: -172, xMax: 172, zMin: -240, zMax: -64, res: 4, chunk: 88, drop: 0.2 }, back);
-  terrain({ xMin: -468, xMax: -164, zMin: -292, zMax: -60, res: 8, chunk: 120, drop: 0.25 }, back);
-  terrain({ xMin: 164, xMax: 468, zMin: -292, zMax: -60, res: 8, chunk: 120, drop: 0.25 }, back);
+  terrain({ xMin: -468, xMax: -164, zMin: -292, zMax: -60, res: 8, chunk: 120, drop: 0.25 }, hills);
+  terrain({ xMin: 164, xMax: 468, zMin: -292, zMax: -60, res: 8, chunk: 120, drop: 0.25 }, hills);
 
   // ---------- paddy water and bunds, in stretches along z ----------
   const water = paddyWater();
@@ -382,5 +385,5 @@ export function buildLand(road: Road, rng: Rng): Land {
     return z < -236 && Math.abs(x) < 172 ? grid.sample(x, z) : heightAt(x, z);
   };
 
-  return { group, back, heightAt: (x, z) => (z < -236 && z > -644 && Math.abs(x) < 172 ? grid.sample(x, z) : heightAt(x, z)), floor, paddyAt, laneX, laneY, water, cells, grid };
+  return { group, back, hills, heightAt: (x, z) => (z < -236 && z > -644 && Math.abs(x) < 172 ? grid.sample(x, z) : heightAt(x, z)), floor, paddyAt, laneX, laneY, water, cells, grid };
 }
