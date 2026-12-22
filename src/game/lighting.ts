@@ -14,6 +14,8 @@ export interface LightKey {
   sunGlow?: number; sunSize?: number; horizonHeight?: number;
   /** drifting cloud shadows on the ground (0 = none) */
   cloudShadow?: number;
+  /** contact shading, ground mist, volumetric cloud and picture finish: see LightingState. All default to off. */
+  ao?: number; mist?: number; mistTop?: number; cloudLayer?: number; fineGrain?: number; contrast?: number;
 }
 
 const ca = new THREE.Color(), cb = new THREE.Color();
@@ -40,6 +42,8 @@ export function makeLighting(keys: LightKey[]) {
     mixC(a.tint ?? 0xffffff, b.tint ?? 0xffffff, out.tint);
     out.sunGlow = mixN(a.sunGlow, b.sunGlow, 0.6); out.sunSize = mixN(a.sunSize, b.sunSize, 0.02); out.horizonHeight = mixN(a.horizonHeight, b.horizonHeight, 0.08);
     out.cloudShadow = mixN(a.cloudShadow, b.cloudShadow, 0);
+    out.ao = mixN(a.ao, b.ao, 0); out.mist = mixN(a.mist, b.mist, 0); out.mistTop = mixN(a.mistTop, b.mistTop, 4);
+    out.cloudLayer = mixN(a.cloudLayer, b.cloudLayer, 0); out.fineGrain = mixN(a.fineGrain, b.fineGrain, 0); out.contrast = mixN(a.contrast, b.contrast, 0);
   };
 }
 
@@ -47,7 +51,7 @@ export function makeLighting(keys: LightKey[]) {
  * Writes a lighting state into a scene's sky, fog and lights and into the renderer's post effects.
  * `focus` is the point the sun's shadow camera follows (the rider's position in the game).
  */
-export function applyLighting(L: LightingState, w: Pick<BuiltWorld, 'sky' | 'scene' | 'sun' | 'hemi'>, r: Renderer, focus: THREE.Vector3) {
+export function applyLighting(L: LightingState, w: Pick<BuiltWorld, 'sky' | 'scene' | 'sun' | 'hemi' | 'cloudLayer' | 'airFade'>, r: Renderer, focus: THREE.Vector3) {
   const sky = w.sky.uniforms;
   sky.topColor.value.copy(L.skyTop); sky.midColor.value.copy(L.skyMid); sky.bottomColor.value.copy(L.skyBottom);
   sky.sunDir.value.copy(L.sunDir).normalize(); sky.sunColor.value.copy(L.sunColor);
@@ -68,6 +72,14 @@ export function applyLighting(L: LightingState, w: Pick<BuiltWorld, 'sky' | 'sce
   r.fx.uniforms.cloudShadow.value = L.cloudShadow;
   r.fx.uniforms.sunDir.value.copy(L.sunDir);
   (r.grade.uniforms.tint.value as THREE.Color).copy(L.tint);
+  r.grade.uniforms.fineGrain.value = L.fineGrain; r.grade.uniforms.contrast.value = L.contrast;
+  const air = r.fx.air;
+  air.sun = w.sun; air.layer = w.cloudLayer ?? null;
+  air.ao = L.ao; air.mist = L.mist; air.mistTop = L.mistTop; air.cloud = L.cloudLayer;
+  r.fx.uniforms.uAirFade.value = w.airFade ?? 1;
+  // mist and cloud scatter the sun or moon towards the eye, and fill their shade with the sky's own colour
+  (r.fx.uniforms.uAirSun.value as THREE.Color).copy(L.sunColor).multiplyScalar(L.sunIntensity * 0.085);
+  (r.fx.uniforms.uAirSky.value as THREE.Color).copy(L.fog).lerp(L.skyMid, 0.35).multiplyScalar(0.8);
 }
 
 /** A lighting state with neutral defaults, for callers that fill it from `makeLighting`. */
@@ -77,5 +89,6 @@ export function emptyLightingState(): LightingState {
     sunDir: new THREE.Vector3(0, 1, 0), sunColor: new THREE.Color(), sunIntensity: 1, hemiSky: new THREE.Color(), hemiGround: new THREE.Color(),
     hemiIntensity: 1, stars: 0, moon: 0, exposure: 1, bloom: 0.4, saturation: 1, tint: new THREE.Color(1, 1, 1),
     sunGlow: 0.6, sunSize: 0.02, horizonHeight: 0.08, cloudShadow: 0,
+    ao: 0, mist: 0, mistTop: 4, cloudLayer: 0, fineGrain: 0, contrast: 0,
   };
 }

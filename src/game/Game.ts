@@ -100,6 +100,7 @@ export class Game {
     const { renderer, def, audio } = this.o;
     this.rig = new CameraRig(def.fov, renderer.aspect);
     const t0 = performance.now();
+    renderer.fx.air.low = this.o.lowDetail;
     this.world = def.build({ audio, camera: this.rig.camera, lowDetail: this.o.lowDetail });
     if (this.world.lookBackLean) Object.assign(this.rig.lean, this.world.lookBackLean);
     console.info(`[wonder lens] ${def.id} built in ${(performance.now() - t0).toFixed(0)} ms`);

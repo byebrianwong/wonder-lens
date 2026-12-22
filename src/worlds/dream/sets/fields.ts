@@ -476,6 +476,10 @@ export function buildFields(ctx: SetContext): BuiltSet {
         wu.uLamps.value[i].set(g.p.x, g.p.y, g.p.z, g.w * smoothstep(170 * 170, 50 * 50, g.d));
       }
       if (skyU && fog) for (const c of clouds) c.update(skyU, fog, moonLight?.intensity ?? 1);
+      // over the garden the sky and the sea of cloud are that scene's own; these take over inside the white wash
+      clouds[0].group.visible = clouds[2].group.visible = z < -246;
+      // (and the great tree, whose top would stand up through that sea)
+      camphor.group.visible = z < -246;
       if (fog) culler.update(camera, fog);
 
       // ---- the haze band follows the camera; it fades in below the cloud and out in the wood ----

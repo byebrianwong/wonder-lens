@@ -13,6 +13,10 @@ import { granite } from '../../ghibli/propTextures';
 import { boxProxy, optimize } from '../common';
 import { BED, DANCE_FLOOR, HOUSE, LANE_HALF, LINE, NEAR, PADDIES_BACK, PADDIES_FRONT_LEFT, PADDIES_FRONT_RIGHT, PATCHES, PUMP, YARD, laneX, type PaddyBlock } from './layout';
 import { cornTexture, laundryTexture, riceTexture, shojiGlow, soilTexture, vineTexture, windowGlow } from './textures';
+import { paddyWater, type PaddyWater } from '../fields/paddyWater';
+import { nightGround } from './ground';
+import { fireflySwarm, silverGrass, stones, tufts, weeds } from './flora';
+import { buildValley } from './valley';
 
 /*
  * Totoro's garden: the ground, the old house with its veranda, the yard, the pump, the washing line, the
@@ -53,6 +57,12 @@ export interface Place {
   glow: THREE.MeshBasicMaterial | null;
   /** where soot sprites can come out of the house: world points just inside the windows */
   windows: THREE.Vector3[];
+  /** the paddies' mirror of the night sky, for the scene to keep in step with the lighting (midnight only) */
+  water: PaddyWater | null;
+  /** the valley beyond the garden's ground, seen from the tree (midnight only) */
+  valley: THREE.Group | null;
+  /** fireflies over the grass and the paddies (midnight only) */
+  fireflies: ReturnType<typeof fireflySwarm> | null;
   update(t: number, camera: THREE.Camera): void;
 }
 
@@ -67,6 +77,32 @@ function inPaddyWater(b: PaddyBlock, x: number, z: number) {
   if (!inRect(b, x, z)) return false;
   const u = (x - b.x0) % b.cw, v = (z - b.z0) % b.cd;
   return u > 0.8 && u < b.cw - 0.8 && v > 0.8 && v < b.cd - 0.8;
+}
+
+/** The house's footprint, for keeping fireflies out of its rooms. */
+const HOUSE_BOX = { x0: HOUSE.x - 9, x1: HOUSE.x + 7, z0: HOUSE.z - 14, z1: HOUSE.z + 9 };
+
+/**
+ * Give a building's flat painted materials some depth: the paint's light parts stand up from its dark ones, so
+ * tile rows, boards and frames have edges the light can catch, and roof tiles are smoother than walls.
+ */
+function relief(root: THREE.Object3D) {
+  const made = new Map<THREE.Material, THREE.Material>();
+  const swap = (m: THREE.Material) => {
+    const l = m as THREE.MeshLambertMaterial;
+    if (!l.isMeshLambertMaterial) return m;
+    let s = made.get(m);
+    if (!s) {
+      const roof = !!l.map && l.side === THREE.DoubleSide && (l.color.r + l.color.g + l.color.b) < 1.5;
+      s = new THREE.MeshStandardMaterial({ map: l.map, color: l.color, side: l.side, bumpMap: l.map, bumpScale: l.map ? 1.4 : 0, roughness: roof ? 0.82 : 0.88, metalness: 0 });
+      made.set(m, s);
+    }
+    return s;
+  };
+  root.traverse((c) => {
+    const m = c as THREE.Mesh;
+    if (m.isMesh) m.material = Array.isArray(m.material) ? m.material.map(swap) : swap(m.material);
+  });
 }
 
 export function buildPlace(o: PlaceOpts): Place {
@@ -119,15 +155,35 @@ export function buildPlace(o: PlaceOpts): Place {
 
   // ---------- terrain: a fine grid near the garden, a coarse one for the hills beyond ----------
   const terrain = new THREE.Group();
-  const groundMat = new THREE.MeshLambertMaterial({ vertexColors: true });
-  addGroundDetail(groundMat, paintedDetailTexture(23), { strength: 0.6, roads, roadColor: night ? 0x8a7656 : 0xa88e66 });
-  const meadowA = new THREE.Color(0x5a7c36), meadowB = new THREE.Color(0x7a9244), wood = new THREE.Color(0x34522c), bund = new THREE.Color(0x7a8a48), hillC = new THREE.Color(0x4a6a46);
+  const grassMask = new ExclusionMask(o.grass.x0, o.grass.x1, o.grass.z0 + oz, o.grass.z1 + oz, 1);
+  {
+    const pts: Array<{ x: number; z: number }> = [];
+    for (let lz = o.grass.z1; lz >= o.grass.z0; lz -= 3) pts.push({ x: laneX(lz), z: lz + oz });
+    grassMask.path(pts, LANE_HALF * 2 + 0.6);
+    grassMask.rect(HOUSE.x + 3, HOUSE.z + oz, 22, 32);
+    for (const p of PATCHES) grassMask.rect((p.x0 + p.x1) / 2, (p.z0 + p.z1) / 2 + oz, p.x1 - p.x0 + 2, p.z1 - p.z0 + 2);
+    grassMask.circle(PUMP.x, PUMP.z + oz, 2);
+    // mown round the bed, where they dance
+    if (!night) grassMask.circle(DANCE_FLOOR.x, DANCE_FLOOR.z + oz, DANCE_FLOOR.r - 1);
+    else grassMask.circle(BED.x, BED.z + oz, 3);
+    grassMask.build(1.2);
+  }
+  let groundMat: THREE.Material;
+  if (night) groundMat = nightGround({ roads, grass: grassMask, laneGlsl: `(-4.0 * smoothstep(-40.0, 24.0, ${oz.toFixed(1)} - wz))`, lit: { x: HOUSE.x + 4.6, z0: HOUSE.z + oz - 5.4, z1: HOUSE.z + oz + 5.4 } });
+  else {
+    groundMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+    addGroundDetail(groundMat, paintedDetailTexture(23), { strength: 0.6, roads, roadColor: 0xa88e66 });
+  }
+  const meadowA = new THREE.Color(0x5a7c36), meadowB = new THREE.Color(0x7a9244), wood = new THREE.Color(0x34522c), bund = new THREE.Color(night ? 0x46542e : 0x7a8a48), hillC = new THREE.Color(0x4a6a46);
   const colour = (x: number, z: number, y: number, slope: number, out: THREE.Color) => {
     const lx = x, lz = z - oz;
     const n = fbm(lx * 0.045, lz * 0.045, 3);
     out.copy(meadowA).lerp(meadowB, n);
     out.lerp(wood, smoothstep(-38, -60, lx) * 0.85);
-    for (const b of blocks) if (inRect(b, lx, lz, 1)) { out.lerp(bund, 0.55); break; }
+    for (const b of blocks) {
+      if (night) out.lerp(bund, 0.8 * rectW(b, lx, lz, 16));
+      else if (inRect(b, lx, lz, 1)) { out.lerp(bund, 0.55); break; }
+    }
     out.lerp(hillC, smoothstep(240, 420, Math.hypot(lx - 10, lz + 40)) * 0.7);
     out.multiplyScalar(1 - Math.min(0.25, slope * 0.8));
     void y;
@@ -192,7 +248,7 @@ export function buildPlace(o: PlaceOpts): Place {
     props.add(cyl(0.42, 0.36, 0.45, timber, px + 0.75, 0.38, pz, 14));
     // stepping stones from the lane to the veranda
     for (let i = 0; i < 5; i++) {
-      const s = sphere(0.6, stone, lerp(laneX(HOUSE.z) - 2.2, -8.4, i / 4), 0.05, HOUSE.z + oz + Math.sin(i * 1.7) * 0.6, 10, 6);
+      const s = sphere(0.6, stone, lerp(laneX(HOUSE.z) - 2.2, -8.4, i / 4), 0.05, HOUSE.z + oz + Math.sin(i * 1.7) * 0.6, night ? 28 : 10, night ? 14 : 6);
       s.scale.set(1, 0.18, 0.8); props.add(s);
     }
     // the washing line on two bamboo poles
@@ -285,14 +341,23 @@ export function buildPlace(o: PlaceOpts): Place {
   }
 
   // ---------- rice paddies: water in each cell, rows of young rice ----------
+  let paddy: PaddyWater | null = null;
   {
     const water: THREE.BufferGeometry[] = [];
     const ricePl: Placement[] = [];
+    const cells = new Rng(65);
     for (const b of blocks) {
       for (let x = b.x0; x + b.cw <= b.x1 + 0.01; x += b.cw) for (let z = b.z0; z + b.cd <= b.z1 + 0.01; z += b.cd) {
         const w = b.cw - 1.6, d = b.cd - 1.6, cx = x + b.cw / 2, cz = z + b.cd / 2;
         if (o.clear?.some((c) => Math.hypot(cx - c.x, cz + oz - c.z) < c.r + 6)) continue;
-        water.push(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2).translate(cx, 0.05, cz + oz));
+        const pane = new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2).translate(cx, 0.05, cz + oz);
+        if (night) {
+          // for the paddy water's shader: which way the rows run, how much rice is drawn on the water itself (none
+          // where real plants stand in it), a tint and a random number
+          const far = Math.abs(cx - laneX(cz)) > 70 ? (cells.chance(0.22) ? 0.2 : cells.range(2.4, 6.5)) : 0.9, cell = [0, far, cells.range(-1, 1), cells.next()];
+          pane.setAttribute('aCell', new THREE.Float32BufferAttribute([...cell, ...cell, ...cell, ...cell], 4));
+        }
+        water.push(pane);
         // young rice in rows, only in the cells near the lane where it can be seen
         if (Math.abs(cx - laneX(cz)) > 70) continue;
         for (let rx = -w / 2 + 0.5; rx < w / 2 - 0.3; rx += 0.95) for (let rz = -d / 2 + 0.5; rz < d / 2 - 0.3; rz += 0.95) {
@@ -300,9 +365,8 @@ export function buildPlace(o: PlaceOpts): Place {
         }
       }
     }
-    const waterMat = night
-      ? new THREE.MeshPhongMaterial({ color: 0x1e3446, specular: 0x9ab0d0, shininess: 90, emissive: 0x08121c })
-      : new THREE.MeshPhongMaterial({ color: 0xa8c0cc, specular: 0xffe0b8, shininess: 70, emissive: 0x3a3440 });
+    if (night) { paddy = paddyWater(); paddy.uniforms.uRice.value.set(0x35543a); }
+    const waterMat = paddy ? paddy.material : new THREE.MeshPhongMaterial({ color: 0xa8c0cc, specular: 0xffe0b8, shininess: 70, emissive: 0x3a3440 });
     const w = mesh(mergeGeometries(water)!, waterMat);
     w.receiveShadow = true;
     props.add(w);
@@ -338,9 +402,9 @@ export function buildPlace(o: PlaceOpts): Place {
       if (ok(x, lz) && rng.chance(0.75)) pl.push({ x, y: height(x, lz + oz) - 0.3, z: lz + oz, scale: rng.range(1.8, 2.8), rot: rng.range(0, TAU) });
     }
     for (const [x, z] of [[124, 40], [70, 168], [-30, 168], [130, -40], [24, -230]] as const) if (ok(x, z)) pl.push({ x, y: height(x, z + oz) - 0.3, z: z + oz, scale: 3.4, rot: rng.range(0, TAU) });
-    const forest = fluffyForest({ shape: 'broad', trunk: 0x4a3a2c, leaves: night ? [0x2f5a2c, 0x3a6a32, 0x2a4c28, 0x447034] : [0x4a8a38, 0x5a9a40, 0x3f7a34, 0x6aa448] }, pl, rng, { castShadow: true, variants: 2 });
+    const forest = fluffyForest({ shape: 'broad', trunk: 0x4a3a2c, leaves: night ? [0x4a6a40, 0x587648, 0x40603c, 0x66804e] : [0x4a8a38, 0x5a9a40, 0x3f7a34, 0x6aa448], fine: night }, pl, rng, { castShadow: true, variants: 2 });
     // a faint self-light so the wood still reads as leaves under the moon
-    if (night) forest.traverse((c) => { const m = c as THREE.Mesh; if (m.isMesh) (m.material as THREE.MeshToonMaterial).emissive.set(0x08140c); });
+    if (night) forest.traverse((c) => { const m = c as THREE.Mesh; if (m.isMesh) (m.material as THREE.MeshToonMaterial).emissive.set(0x040a08); });
     group.add(forest);
   }
   // the far hills: one instanced canopy for hundreds of distant trees
@@ -393,22 +457,15 @@ export function buildPlace(o: PlaceOpts): Place {
   }
 
   // ---------- long grass ----------
-  const grassMask = new ExclusionMask(o.grass.x0, o.grass.x1, o.grass.z0 + oz, o.grass.z1 + oz, 1);
-  {
-    const pts: Array<{ x: number; z: number }> = [];
-    for (let lz = o.grass.z1; lz >= o.grass.z0; lz -= 3) pts.push({ x: laneX(lz), z: lz + oz });
-    grassMask.path(pts, LANE_HALF * 2 + 0.6);
-    grassMask.rect(HOUSE.x + 3, HOUSE.z + oz, 22, 32);
-    for (const p of PATCHES) grassMask.rect((p.x0 + p.x1) / 2, (p.z0 + p.z1) / 2 + oz, p.x1 - p.x0 + 2, p.z1 - p.z0 + 2);
-    grassMask.circle(PUMP.x, PUMP.z + oz, 2);
-    // mown round the bed, where they dance
-    grassMask.circle(DANCE_FLOOR.x, DANCE_FLOOR.z + oz, DANCE_FLOOR.r - 1);
-    grassMask.build(1.2);
-  }
-  const gcolA = new THREE.Color(0x3c6a1e).convertSRGBToLinear(), gcolB = new THREE.Color(0x6a8a2c).convertSRGBToLinear(), tmp = new THREE.Color();
+  // `THREE.Color` already holds linear colour, so the dawn scene's extra conversion makes its grass much darker
+  // than the colours written here; it was lit to suit. The midnight scene uses the colours as written.
+  const gcolA = new THREE.Color(night ? 0x3a5a34 : 0x3c6a1e), gcolB = new THREE.Color(night ? 0x6a7c48 : 0x6a8a2c), tmp = new THREE.Color();
+  if (!night) { gcolA.convertSRGBToLinear(); gcolB.convertSRGBToLinear(); }
   const grass = new GrassField({
-    heights: grid, xMin: o.grass.x0, xMax: o.grass.x1, zMin: o.grass.z0 + oz, zMax: o.grass.z1 + oz, res: 1, tile: 24,
-    radius: o.lowDetail ? 46 : 70, bladesPerM2: o.lowDetail ? 12 : 22,
+    heights: grid, xMin: o.grass.x0, xMax: o.grass.x1, zMin: o.grass.z0 + oz, zMax: o.grass.z1 + oz, res: 1,
+    ...(night
+      ? { lush: true, tile: 14, radius: o.lowDetail ? 50 : 70, bladesPerM2: o.lowDetail ? 24 : 52, bladeWidth: 0.034, bladeHeight: [0.42, 0.95] as [number, number] }
+      : { tile: 24, radius: o.lowDetail ? 46 : 70, bladesPerM2: o.lowDetail ? 12 : 22 }),
     sample: (x, z, out) => {
       const lx = x, lz = z - oz;
       let d = grassMask.at(x, z);
@@ -422,10 +479,90 @@ export function buildPlace(o: PlaceOpts): Place {
       out.r = tmp.r; out.g = tmp.g; out.b = tmp.b;
       const verge = smoothstep(2, 9, Math.abs(lx - laneX(lz)));
       const onBund = blocks.some((b) => inRect(b, lx, lz));
-      out.height = onBund ? 0.6 : lerp(0.7, lerp(1.25, 1.85, smoothstep(0.35, 0.7, fbm(lx * 0.03 + 50, lz * 0.03, 2))), verge);
+      // cropped short where they dance, so the dancers stand clear of it
+      const mown = night ? smoothstep(DANCE_FLOOR.r - 2.5, DANCE_FLOOR.r + 1.5, Math.hypot(lx - DANCE_FLOOR.x, lz - DANCE_FLOOR.z)) : 1;
+      out.height = lerp(0.24, 1, mown) * (onBund ? 0.6 : lerp(0.7, lerp(1.25, 1.85, smoothstep(0.35, 0.7, fbm(lx * 0.03 + 50, lz * 0.03, 2))), verge));
     },
   });
   group.add(grass.group);
+
+  // ---------- midnight: silver grass, weeds and stones by the lane, fireflies ----------
+  let fireflies: Place['fireflies'] = null;
+  if (night) {
+    const frng = new Rng(66);
+    const plumes: Placement[] = [], low: Placement[] = [], rocks: Placement[] = [], flies: THREE.Vector3[] = [];
+    const free = (lx: number, lz: number, pad: number) => !inRect(YARD, lx, lz, pad) && !PATCHES.some((p) => inRect(p, lx, lz, pad)) && !blocks.some((b) => inRect(b, lx, lz, 0)) && Math.hypot(lx - DANCE_FLOOR.x, lz - DANCE_FLOOR.z) > DANCE_FLOOR.r + pad;
+    // silver grass in drifts, out of the way of the dancers and of whoever comes running across the meadow
+    const run = new THREE.CubicBezierCurve3(new THREE.Vector3(104, 0, -64), new THREE.Vector3(78, 0, 4), new THREE.Vector3(24, 0, 24), new THREE.Vector3(0, 0, 40)).getPoints(40);
+    for (let i = 0; i < 9000 && plumes.length < (o.lowDetail ? 150 : 300); i++) {
+      const lx = frng.range(-40, 96), lz = frng.range(-96, 62), off = Math.abs(lx - laneX(lz));
+      if (off < 6 || !free(lx, lz, 1.5) || run.some((p) => Math.hypot(p.x - lx, p.z - lz) < 5)) continue;
+      // nothing tall between the lane and the dance floor on the way up to it
+      if (lx > laneX(lz) && lz > DANCE_FLOOR.z - 4 && lz < 52 && lx < 13 + (lz - DANCE_FLOOR.z) * 0.06) continue;
+      if (fbm(lx * 0.055 + 31, lz * 0.055 + 8, 2) < 0.53 + 0.1 * smoothstep(30, 70, off)) continue;
+      if (o.clear?.some((c) => Math.hypot(lx - c.x, lz + oz - c.z) < c.r * 0.8)) continue;
+      plumes.push({ x: lx, y: height(lx, lz + oz) - 0.05, z: lz + oz, scale: frng.range(0.8, 1.2), rot: frng.range(-0.7, 0.7) });
+    }
+    const short: Placement[] = [];
+    for (let i = 0; i < (o.lowDetail ? 1100 : 2600); i++) {
+      const lz = frng.range(-60, 72), strip = frng.chance(0.3);
+      if (strip && fbm(lz * 0.35, 4.2, 2) < 0.4) continue;
+      const lx = laneX(lz) + (strip ? frng.range(-0.2, 0.2) : frng.sign() * (LANE_HALF + frng.range(-0.5, 0.7) * frng.next()));
+      if (inRect(YARD, lx, lz, -4) && lx < -7) continue;
+      short.push({ x: lx, y: height(lx, lz + oz), z: lz + oz, scale: frng.range(0.7, 1.5), rot: frng.range(0, TAU) });
+    }
+    // the yard's own rough lawn, wherever the earth is not trodden bare
+    for (let i = 0; i < (o.lowDetail ? 1800 : 4200); i++) {
+      const lx = frng.range(YARD.x0 - 2, -3), lz = frng.range(YARD.z0 - 1, YARD.z1 + 2);
+      if (roads.at(lx, lz + oz) < 0.7 || inRect(HOUSE_BOX, lx, lz)) continue;
+      short.push({ x: lx, y: height(lx, lz + oz), z: lz + oz, scale: frng.range(0.9, 1.9), rot: frng.range(0, TAU) });
+    }
+    for (let i = 0; i < 620; i++) {
+      const lz = frng.range(-60, 72), side = frng.sign(), lx = laneX(lz) + side * (LANE_HALF + Math.abs(frng.range(-0.25, 1) * frng.next()) * 2.4);
+      if (inRect(YARD, lx, lz, -4) && lx < -7) continue;
+      low.push({ x: lx, y: height(lx, lz + oz), z: lz + oz, scale: frng.range(0.45, 1.15), rot: frng.range(0, TAU) });
+    }
+    for (let i = 0; i < 800; i++) {
+      const lz = frng.range(-60, 72), edge = frng.chance(0.6);
+      const lx = laneX(lz) + (edge ? frng.sign() * (LANE_HALF + frng.range(-0.5, 0.7)) : frng.range(-LANE_HALF, LANE_HALF));
+      const s = edge ? 0.06 + 0.26 * Math.pow(frng.next(), 3) : 0.03 + 0.07 * Math.pow(frng.next(), 2);
+      rocks.push({ x: lx, y: height(lx, lz + oz) + s * 0.04, z: lz + oz, scale: s, rot: frng.range(0, TAU) });
+    }
+    for (let i = 0; i < 5000 && flies.length < 520; i++) {
+      const lx = frng.range(-40, 90), lz = frng.range(-90, 70);
+      if (fbm(lx * 0.06 + 3, lz * 0.06 + 40, 2) < 0.48 || inRect(HOUSE_BOX, lx, lz)) continue;
+      flies.push(new THREE.Vector3(lx, height(lx, lz + oz) + 0.7 + 2.2 * frng.next() * frng.next(), lz + oz));
+    }
+    group.add(silverGrass(plumes, frng), weeds(low, frng), tufts(short, frng), stones(rocks, granite(0x8a8680, 512)));
+    fireflies = fireflySwarm(flies, 67);
+    group.add(fireflies.points);
+    // wood, tiles, plaster and stone catch the moon at a low angle, each in its own way
+    relief(house);
+    // tiles laid along the hips and the foot of each gable, over the joins of the roof's planes
+    const hw = 8.1, hd = 6.6, R = hw - hd * 0.5, rise = 3.6, caps: THREE.BufferGeometry[] = [];
+    const bar = (a: THREE.Vector3, b: THREE.Vector3, r: number) => {
+      const len = a.distanceTo(b), g = new THREE.CylinderGeometry(r, r, len, 8, 1);
+      g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize()));
+      const m = a.clone().lerp(b, 0.5);
+      caps.push(g.translate(m.x, m.y, m.z));
+    };
+    for (const sx of [1, -1]) {
+      for (const sz of [1, -1]) {
+        const eave = new THREE.Vector3(sx * hw, 0.04, sz * hd), foot = new THREE.Vector3(sx * R, rise / 2 + 0.04, (sz * hd) / 2);
+        bar(eave, foot, 0.13); bar(foot, new THREE.Vector3(sx * R, rise, 0), 0.12);
+      }
+      bar(new THREE.Vector3(sx * R, rise / 2 + 0.04, -hd / 2), new THREE.Vector3(sx * R, rise / 2 + 0.04, hd / 2), 0.1);
+    }
+    // the roof's place in the house (see buildFarmhouse)
+    const ridges = mesh(mergeGeometries(caps)!, new THREE.MeshStandardMaterial({ color: 0x4a525c, roughness: 0.7 }), 0, 3.85, 0.55);
+    ridges.castShadow = true;
+    house.add(ridges);
+  }
+
+  // ---------- midnight: the valley beyond, for the view from the tree ----------
+  const valley = night && paddy && o.zLimit !== undefined
+    ? buildValley({ z: o.zLimit, height: worldH, wild: natural, colour, ground: groundMat, water: paddy.material, lowDetail: o.lowDetail }) : null;
+  if (valley) group.add(valley);
 
   optimize(props);
   group.add(live);
@@ -433,7 +570,7 @@ export function buildPlace(o: PlaceOpts): Place {
 
   const camW = new THREE.Vector3();
   return {
-    group, terrain, proxies, height, grid, grass, glow, windows,
+    group, terrain, proxies, height, grid, grass, glow, windows, water: paddy, valley, fireflies,
     update(t, camera) {
       camera.getWorldPosition(camW);
       // grass is only drawn round the camera while it is near the ground

@@ -4,6 +4,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { ATMOSPHERE_COMPOSITE, Atmosphere } from './Atmosphere';
 
 /** Vignette + grain + colour grade, applied after bloom while still in linear HDR. */
 const GradeShader = {
@@ -11,6 +12,10 @@ const GradeShader = {
     tDiffuse: { value: null as THREE.Texture | null },
     vignette: { value: 0.35 },
     grain: { value: 0.035 },
+    /** 0: grain of one size everywhere, which swamps a dark picture. 1: grain in step with the brightness, like film. */
+    fineGrain: { value: 0 },
+    /** an S-curve round mid grey, 0 for none */
+    contrast: { value: 0 },
     saturation: { value: 1.05 },
     tint: { value: new THREE.Color(1, 1, 1) },
     lift: { value: 0.0 },
@@ -24,6 +29,7 @@ const GradeShader = {
   `,
   fragmentShader: /* glsl */ `
     uniform sampler2D tDiffuse; uniform float vignette; uniform float grain; uniform float saturation;
+    uniform float fineGrain; uniform float contrast;
     uniform vec3 tint; uniform float lift; uniform float time; uniform float flash; uniform float fade;
     varying vec2 vUv;
     float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233))) * 43758.5453); }
@@ -32,10 +38,15 @@ const GradeShader = {
       vec3 col = c.rgb * tint + lift;
       float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
       col = mix(vec3(l), col, saturation);
+      if (contrast > 0.001) {
+        // steeper in log space about the brightness the exposure puts near mid grey; black stays black
+        col = mix(col, 0.13 * exp2(log2(max(col, vec3(1e-5)) / 0.13) * 1.35), contrast);
+      }
       vec2 q = vUv - 0.5;
       float v = 1.0 - smoothstep(0.35, 1.05, length(q) * 1.35);
       col *= mix(1.0, v, vignette);
       float g = (hash(vUv * vec2(1920.0, 1080.0) + fract(time * 13.7)) - 0.5) * grain;
+      g *= mix(1.0, 0.9 * pow(clamp(l, 0.0, 1.0) + 0.0008, 0.62), fineGrain);
       col += g;
       col = mix(col, vec3(1.0), flash);
       col = mix(col, vec3(0.0), fade);
@@ -58,12 +69,19 @@ const SceneFxShader = {
     time: { value: 0 },
     cloudShadow: { value: 0 },
     sunDir: { value: new THREE.Vector3(0, 1, 0) },
+    tAir: { value: null as THREE.Texture | null },
+    uAirTexel: { value: new THREE.Vector2(1, 1) },
+    uAirSun: { value: new THREE.Color(0, 0, 0) },
+    uAirSky: { value: new THREE.Color(0, 0, 0) },
+    uAirOn: { value: 0 },
+    uAirFade: { value: 1 },
   },
   vertexShader: /* glsl */ `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
   fragmentShader: /* glsl */ `
     uniform sampler2D tDiffuse; uniform sampler2D tDepth; uniform mat4 projInv; uniform mat4 camWorld;
     uniform float time; uniform float cloudShadow; uniform vec3 sunDir;
     varying vec2 vUv;
+    ${ATMOSPHERE_COMPOSITE}
     float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
     float noise(vec2 p){ vec2 i = floor(p), f = fract(p); vec2 u = f*f*(3.0-2.0*f);
       return mix(mix(hash(i), hash(i+vec2(1,0)), u.x), mix(hash(i+vec2(0,1)), hash(i+vec2(1,1)), u.x), u.y); }
@@ -83,6 +101,11 @@ const SceneFxShader = {
           col *= mix(vec3(1.0), vec3(0.7, 0.74, 0.86), sh);
         }
       }
+      if (uAirOn > 0.5) {
+        float d = texture2D(tDepth, vUv).r;
+        vec4 v = projInv * vec4(vUv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0);
+        col = atmosphere(col, vUv, d > 0.999995 ? 4000.0 : -v.z / v.w);
+      }
       gl_FragColor = vec4(col, 1.0);
     }
   `,
@@ -90,6 +113,8 @@ const SceneFxShader = {
 
 class SceneFxPass extends ShaderPass {
   camera: THREE.Camera | null = null;
+  /** contact shading, ground mist and volumetric cloud, all off until a lighting key asks for them */
+  readonly air = new Atmosphere();
   constructor() { super(SceneFxShader); }
   render(renderer: THREE.WebGLRenderer, writeBuffer: THREE.WebGLRenderTarget, readBuffer: THREE.WebGLRenderTarget, deltaTime: number, maskActive: boolean) {
     this.uniforms.tDepth.value = readBuffer.depthTexture;
@@ -97,8 +122,16 @@ class SceneFxPass extends ShaderPass {
       (this.uniforms.projInv.value as THREE.Matrix4).copy((this.camera as THREE.PerspectiveCamera).projectionMatrixInverse);
       (this.uniforms.camWorld.value as THREE.Matrix4).copy(this.camera.matrixWorld);
     }
+    const on = this.air.on && !!this.camera && !!readBuffer.depthTexture;
+    this.uniforms.uAirOn.value = on ? 1 : 0;
+    if (on) {
+      this.air.render(renderer, readBuffer.depthTexture!, this.camera as THREE.PerspectiveCamera, readBuffer.width, readBuffer.height, this.uniforms.time.value as number, this.uniforms.sunDir.value as THREE.Vector3);
+      this.uniforms.tAir.value = this.air.output.texture;
+      (this.uniforms.uAirTexel.value as THREE.Vector2).set(1 / this.air.output.width, 1 / this.air.output.height);
+    }
     super.render(renderer, writeBuffer, readBuffer, deltaTime, maskActive);
   }
+  dispose() { this.air.dispose(); super.dispose(); }
 }
 
 export interface RendererOptions {
@@ -266,14 +299,20 @@ export class Renderer {
 
   get aspect() { return this.w / this.h; }
 
-  /** Lower the pixel ratio if frames are consistently slow; raise it back when there is headroom. */
+  /**
+   * If frames are consistently slow, first take fewer samples of the air (mist, cloud, contact shading), then lower
+   * the pixel ratio; raise the ratio back when there is headroom.
+   */
   govern(dtMs: number) {
     // A single long frame (a scene's first frame, a garbage collection) is capped so it cannot lower the ratio
     // alone; at 60 Hz frames never get under 13.5 ms, so a ratio lowered by mistake is never raised again.
     this.frameAvg = this.frameAvg * 0.95 + Math.min(dtMs, 40) * 0.05;
     this.governorCooldown -= dtMs;
     if (this.governorCooldown > 0) return;
-    if (this.frameAvg > 20 && this.pixelRatio > 0.7) {
+    if (this.frameAvg > 20 && this.fx.air.on && !this.fx.air.low) {
+      this.fx.air.low = true;
+      this.governorCooldown = 2500;
+    } else if (this.frameAvg > 20 && this.pixelRatio > 0.7) {
       this.pixelRatio = Math.max(0.7, this.pixelRatio - 0.25);
       this.governorCooldown = 2500;
       this.resize();
@@ -294,6 +333,7 @@ export class Renderer {
   dispose() {
     window.removeEventListener('resize', this.onResize);
     this.composer.dispose();
+    this.fx.dispose();
     this.bloom.dispose();
     this.renderer.dispose();
     this.renderer.forceContextLoss();

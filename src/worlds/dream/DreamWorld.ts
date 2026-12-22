@@ -19,6 +19,7 @@ import { buildBathhouse } from './sets/bathhouse';
 import { buildHaku } from './sets/haku';
 import { buildHome } from './sets/home';
 import { filmStills } from './stills';
+import { CLOUD_SEA } from './garden/layout';
 
 /** What the destination board on the Catbus says in each scene (the rider reads it from behind). */
 const SIGNS: Record<SetId, string> = {
@@ -130,13 +131,32 @@ function build(ctx: WorldContext): BuiltWorld {
   // Night keys follow Haku's night sea: blue fill from below as well as above (not green), so shadows stay deep
   // blue and readable, and a brighter cool moon so lit shapes stand clear of them.
   const NIGHT = { skyTop: 0x0a1838, skyMid: 0x203a6c, skyBottom: 0x3c5c86, fog: 0x263c58, hemiSky: 0x6a8cd8, hemiGround: 0x22304e, sunColor: 0xc8d6ff };
-  const keys: LightKey[] = [
-    // Totoro's garden at midnight: blue-green moonlight, the moon ahead and to the left
-    { u: 0, ...NIGHT, fogDensity: 0.0058, sunDir: [-0.38, 0.42, -0.82], sunIntensity: 2.6, hemiIntensity: 4.4, stars: 1, moon: 1, exposure: 1.4, bloom: 0.42, saturation: 0.78, tint: 0xb8ceff, sunGlow: 0, sunSize: 0, horizonHeight: 0.1 },
-    { u: K(-60), ...NIGHT, fogDensity: 0.0046, sunDir: [-0.38, 0.42, -0.82], sunIntensity: 2.7, hemiIntensity: 4.4, stars: 1, moon: 1, exposure: 1.4, bloom: 0.44, saturation: 0.78, tint: 0xb8ceff, sunGlow: 0, sunSize: 0, horizonHeight: 0.1 },
+  const GARDEN = {
+    skyTop: 0x0a1430, skyMid: 0x1c3560, skyBottom: 0x3a5a80, fog: 0x24405c, hemiSky: 0x6f92cc, hemiGround: 0x2a3432, sunColor: 0xcfdcff,
+    sunDir: [-0.38, 0.42, -0.82] as [number, number, number], sunIntensity: 4.2, hemiIntensity: 2.0, stars: 0, moon: 0.34, exposure: 1.4, bloom: 0.4, saturation: 0.86, tint: 0xdce6ff,
+    sunGlow: 0, sunSize: 0, horizonHeight: 0.1, ao: 0.9, fineGrain: 1, contrast: 0.25,
+  };
+  /** where the garden's light hands over to the rest of the ride's: inside the cloud, under a white screen */
+  const DIVE = -252;
+  const OVER_CLOUD = { ...NIGHT, fog: 0x243c60, fogDensity: 0.003, sunDir: [-0.3, 0.36, -0.88] as [number, number, number], sunIntensity: 2.7, hemiIntensity: 4.4, stars: 1, moon: 1, exposure: 1.4, bloom: 0.46, saturation: 0.78, tint: 0xb8ceff, sunGlow: 0, sunSize: 0, horizonHeight: 0.08 };
+  const gardenKeys: LightKey[] = [
+    // Totoro's garden at midnight. A strong moon ahead and to the left, little fill, and air you can see: mist on
+    // the meadow, shadows of the wood reaching across it. (The other scenes do not use the air, contact shading or
+    // fine grain yet; see engine/Atmosphere.ts.)
+    { u: 0, ...GARDEN, fogDensity: 0.0052, mist: 0.0085, mistTop: 2.6 },
+    { u: K(-30), ...GARDEN, fogDensity: 0.005, mist: 0.0085, mistTop: 2.8 },
+    { u: K(-90), ...GARDEN, fogDensity: 0.004, mist: 0.006, mistTop: 6, hemiIntensity: 3, ao: 0.6 },
     // above the clouds on the treetop: clearer air, so the sea of cloud and the moon read
-    { u: K(-170), ...NIGHT, fog: 0x243c60, fogDensity: 0.0026, sunDir: [-0.3, 0.36, -0.88], sunIntensity: 2.8, hemiIntensity: 4.4, stars: 1, moon: 1, exposure: 1.4, bloom: 0.46, saturation: 0.78, tint: 0xb8ceff, sunGlow: 0, sunSize: 0, horizonHeight: 0.08 },
-    { u: K(-232), ...NIGHT, fog: 0x243c60, fogDensity: 0.003, sunDir: [-0.3, 0.36, -0.88], sunIntensity: 2.7, hemiIntensity: 4.4, stars: 1, moon: 1, exposure: 1.4, bloom: 0.46, saturation: 0.78, tint: 0xb8ceff, sunGlow: 0, sunSize: 0, horizonHeight: 0.08 },
+    { u: K(-120), ...GARDEN, fogDensity: 0.003, sunDir: [-0.35, 0.4, -0.85], mist: 0.0028, mistTop: 12, hemiIntensity: 3.6, ao: 0.5 },
+    // inside the crown there is only what the leaves let through
+    { u: K(-152), ...GARDEN, fogDensity: 0.0025, sunDir: [-0.32, 0.375, -0.87], mist: 0.001, mistTop: 12, cloudLayer: 0.7, hemiIntensity: 4.6, ao: 0.45 },
+    { u: K(-170), ...GARDEN, fogDensity: 0.0022, sunDir: [-0.3, 0.36, -0.88], cloudLayer: 1, hemiIntensity: 2.6, ao: 0.6 },
+    { u: K(-242), ...GARDEN, fogDensity: 0.0024, sunDir: [-0.3, 0.36, -0.88], cloudLayer: 1, hemiIntensity: 2.6, ao: 0.6 },
+    // the dive: this gives way to the ride's own keys while the screen is white
+    { u: K(DIVE), ...OVER_CLOUD },
+  ];
+  const keys: LightKey[] = [
+    { u: K(-232), ...OVER_CLOUD },
     // over the rice fields: the moon on the water
     { u: K(-340), ...NIGHT, fogDensity: 0.004, sunDir: [-0.25, 0.32, -0.92], sunIntensity: 2.6, hemiIntensity: 4.4, stars: 1, moon: 1, exposure: 1.4, bloom: 0.46, saturation: 0.78, tint: 0xb8ceff, sunGlow: 0, sunSize: 0, horizonHeight: 0.1 },
     { u: K(-580), ...NIGHT, fog: 0x22384a, fogDensity: 0.0048, sunDir: [-0.25, 0.32, -0.92], sunIntensity: 2.4, hemiIntensity: 4.4, stars: 0.9, moon: 0.9, exposure: 1.4, bloom: 0.48, saturation: 0.78, tint: 0xbcd4f0, sunGlow: 0, sunSize: 0, horizonHeight: 0.1 },
@@ -169,7 +189,8 @@ function build(ctx: WorldContext): BuiltWorld {
     { u: K(-2412), skyTop: 0x5a8ccc, skyMid: 0xc8c4d0, skyBottom: 0xf4cca8, fog: 0xe0c8b8, fogDensity: 0.003, sunDir: [0.55, 0.1, -0.83], sunColor: 0xffc890, sunIntensity: 2.0, hemiSky: 0xd0e0e8, hemiGround: 0x6a7a4a, hemiIntensity: 1.0, exposure: 0.9, bloom: 0.3, saturation: 1.14, tint: 0xfff4e4, sunGlow: 0.4, sunSize: 0.012, horizonHeight: 0.08 },
     { u: 1, skyTop: 0x5a92d0, skyMid: 0xc4d0dc, skyBottom: 0xf4d4b4, fog: 0xe2ccbc, fogDensity: 0.0024, sunDir: [0.55, 0.14, -0.82], sunColor: 0xffd098, sunIntensity: 2.0, hemiSky: 0xd0e0e8, hemiGround: 0x6a7a4a, hemiIntensity: 1.0, exposure: 0.92, bloom: 0.3, saturation: 1.14, tint: 0xfff4e4, sunGlow: 0.3, sunSize: 0.012, horizonHeight: 0.08, cloudShadow: 0.2 },
   ];
-  const lighting = makeLighting(keys);
+  const gardenLight = makeLighting(gardenKeys), rideLight = makeLighting(keys), uDive = K(DIVE);
+  const lighting: BuiltWorld['lighting'] = (u, out) => (u < uDive ? gardenLight : rideLight)(u, out);
 
   // ---------- per-frame state ----------
   const ridePos = new THREE.Vector3(), lastPos = new THREE.Vector3();
@@ -211,6 +232,9 @@ function build(ctx: WorldContext): BuiltWorld {
   };
 
   const world: BuiltWorld = {
+    cloudLayer: CLOUD_SEA,
+    // the mist and cloud are laid over the finished frame, so they have to give way to a wash or a flash themselves
+    get airFade() { return 1 - Math.max(fxState.wash, fxState.flash); },
     scene, curve, speed: 14, vehicle, cameraAnchor, subjects, occluders, sky, sun, hemi, lighting,
     get waterLevel() { return current.water; },
     groundHeight: (x, z) => current.floor(x, z),

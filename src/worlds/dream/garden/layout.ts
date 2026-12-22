@@ -49,3 +49,9 @@ export const PADDIES_FRONT_RIGHT: PaddyBlock = { x0: 28, x1: 140, z0: -204, z1: 
 
 /** The near ground grid (local units) and its resolution. */
 export const NEAR = { x0: -220, x1: 240, z0: -290, z1: 180, res: 2 };
+
+/**
+ * The sea of cloud the tree's crown stands up through: how high it lies, and the ellipse kept clear round the
+ * crown (the crown's middle and radii are `CROWN` in tree.ts). The lighting keys fade it in on the climb.
+ */
+export const CLOUD_SEA = { bottom: 36, top: 66, hole: { x: 6, z: -112, rx: 66, rz: 98 } };

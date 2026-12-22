@@ -82,8 +82,9 @@ function patchBark(m: THREE.Material, u: GrowUniforms, key: string, colour: bool
 export function barkMaterials(map: THREE.Texture, u: GrowUniforms, emissive = 0x000000) {
   // a warm shadow tone, so the bark stays brown in blue moonlight instead of going grey
   // (a weak rim: limbs seen from below against the moon would otherwise wash out pale)
-  const material = charToon({ map, rim: 0.1, shade: 0x8c6a54, mid: 0.92, emissive });
-  patchBark(material, u, 'bark-grow-v2', true);
+  // the map also stands the ridges up from the furrows (its light parts are its high parts)
+  const material = charToon({ map, bumpMap: map, bumpScale: 5, rim: 0.1, shade: 0x8c6a54, mid: 0.92, emissive });
+  patchBark(material, u, 'bark-grow-v3', true);
   const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
   patchBark(depth, u, 'bark-grow-depth-v2', false);
   return { material, depth };
@@ -105,9 +106,9 @@ function patchLeaves(m: THREE.Material, u: GrowUniforms, key: string) {
 
 /** The leaf-card material of the engine's fluffy trees, growing with the rider. */
 export function leafMaterials(u: GrowUniforms, emissive = 0x000000) {
-  const { material, depth } = foliageMaterial();
+  const { material, depth } = foliageMaterial(false, true);
   material.emissive.set(emissive);
-  patchLeaves(material, u, 'foliage-grow-v1');
+  patchLeaves(material, u, 'foliage-grow-v2');
   patchLeaves(depth, u, 'foliage-grow-depth-v1');
   return { material, depth };
 }
@@ -168,7 +169,8 @@ export function branchGeometry(rings: Ring[], radial: number, o: { gnarl?: numbe
   }
   for (let i = 0; i < rows - 1; i++) for (let j = 0; j < radial; j++) {
     const a = i * (radial + 1) + j, b = a + radial + 1;
-    idx.push(a, b, a + 1, a + 1, b, b + 1);
+    // wound so the outside of the tube is its front
+    idx.push(a, a + 1, b, a + 1, b + 1, b);
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));

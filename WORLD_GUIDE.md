@@ -53,6 +53,13 @@ Higher-quality building blocks (any world can use them):
 - `FogCuller` (`src/engine/Culling.ts`): hides static objects that are completely lost in the fog. On a straight track frustum culling does nothing (everything ahead is in view), so register each building, stretch of trees and terrain chunk with `add` or `addChildren`, and call `update(camera, fog)` every frame. A child marked `userData.chunked = true` has its own children registered one by one. Only register things nothing else shows or hides.
 - `buildDetailedTrack` and `mergeStatic` (`src/engine/Builders.ts`): a track with a gravel bed and shaped rails; and a helper that merges a static prop's meshes into one mesh per material, which cuts draw calls a lot.
 - Lighting keys accept `cloudShadow` (0..1): soft cloud shadows that drift over the ground (drawn in a post pass from the depth buffer).
+- Lighting keys also accept these, all off by default (`src/engine/Atmosphere.ts`; so far only the midnight garden in `dream` uses them):
+  - `ao` (0..1): contact shading where things meet. `mist` (about 0.004 thin, 0.02 thick) and `mistTop` (the height it thins over): ground mist that takes the sun's or moon's shadows.
+  - `cloudLayer` (0..1): a slab of volumetric cloud. The world says where it lies with `BuiltWorld.cloudLayer`.
+  - `fineGrain` (0..1): film grain that follows the brightness, so dark pictures stay clean. `contrast` (0..1): extra contrast round mid grey.
+  - Mist and cloud are laid over the finished frame, so a full-screen wash or flash drawn in the scene does not cover them. A world that uses both supplies `BuiltWorld.airFade` (1 = all, 0 = none).
+  - They read the depth buffer at half size. On slow machines `Renderer.govern` first takes fewer samples, then lowers the pixel ratio.
+- `GrassField` takes `lush: true` for longer, bent blades with light coming through them, and `foliageMaterial` takes `fine: true` for separate leaves with light coming through. Both cost more, so keep them for scenes seen from close by.
 - Painted characters and props (`src/engine/Paint.ts`):
   - `charToon({ map, color, rim, shade, ... })` is a cel-shaded material for characters. Its shadow side is a cool violet instead of grey, and it adds a thin rim of light on the silhouette that is strongest when the sun is behind the character.
   - `Painter` paints canvas textures: gradients, soft blotches, brushed fur strokes, fine lines. `painter.at([x, y, z], draw)` draws at the point where a direction meets a sphere, so you can paint faces and markings straight onto a sphere's texture.
@@ -89,7 +96,7 @@ Higher-quality building blocks (any world can use them):
   - The rider changes vehicle along the way. A scene's `mounts` (`MountDef`) supply the funicular car, the pastry box, the toboggan, the trash gondola and the Deep Search; the world hides the train and moves the camera to the mount's seat while the ride is inside the mount's z range. `BuiltWorld.vehicleAt(u)` tells the engine which vehicle is in use, so the train's sound goes quiet while the rider is on something else.
   - Each scene's builders are in `<scene>/`, and each scene's lead characters are in `<scene>/cast.ts` with the same shape (`group`, `update(dt, t)`, `bow()`), so the curtain call (`finale/cast.ts`), the stories and the dev gallery can use them without the scene. The grown-ups are the Amélie world's figure and the children the Ghibli world's (`people.ts` adds the films' hats); `stopmotion.ts` animates puppets on twos for the Fox scene.
   - `textures.ts` paints tiling facades, roofs, paving, planks and awnings; `kit.ts` has the shared palette, sign boards, topiary, and `chunkedParts`/`lampPosts`, which split long rows of props into stretches for the fog culler.
-  - `shot.html` (dev server only) builds the world, parks the ride at one point and draws one frame; `scripts/shoot.mjs` drives it with Playwright and saves a picture and the draw-call count for each point. Use it to check a scene without riding to it.
+  - `shot.html` (dev server only) builds the world, parks the ride at one point and draws one frame; `scripts/shoot.mjs` drives it with Playwright and saves a picture and the draw-call count for each point. Use it to check a scene without riding to it. A spec that starts with `+` is another view of the world built for the spec before it, which is much quicker. `low=1` builds the low-detail version.
 Deterministic randomness: `new Rng(seed)` from `src/engine/math.ts` (`range`, `int`, `pick`, `chance`, `sign`), `fbm`/`noise2`.
 
 ## Gotchas learned the hard way

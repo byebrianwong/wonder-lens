@@ -7,8 +7,9 @@ import { SETS } from '../layout';
 import { FILMS, cue, forwardOf, type BuiltSet, type SetContext } from '../common';
 import { BED, HOUSE } from '../garden/layout';
 import { buildPlace } from '../garden/place';
-import { CROWN, ERUPT, LIMB, PERCH, buildGiantTree } from '../garden/tree';
-import { buildCloudSea, buildMoon, worldLight } from '../garden/clouds';
+import { ERUPT, LIMB, PERCH, buildGiantTree } from '../garden/tree';
+import { buildMoon, worldLight } from '../garden/clouds';
+import { buildNightSky } from '../garden/nightSky';
 import { dancePose, flyPose, gatherPose, getCast, playPose, poseKid, type TotoroPose } from '../garden/cast';
 import { buildSootSwarm, makeSootSprite } from '../garden/soot';
 import { NoteStream, buildSprouts } from '../garden/fx';
@@ -63,21 +64,8 @@ export function buildGarden(ctx: SetContext): BuiltSet {
   own.add(tree.group);
   const light = worldLight(scene);
   const moonDir0 = new THREE.Vector3(-0.38, 0.42, -0.82).normalize();
-  const eyes = [new THREE.Vector3(0, 1.5, 60), new THREE.Vector3(-3, 1.5, 0), new THREE.Vector3(-4, 5, -40)];
-  const sea = buildCloudSea({
-    y: 50, hole: CROWN.c.clone(), holeR: [CROWN.r.x * 1.02, CROWN.r.z * 1.02],
-    // no cloud that hides the moon from the garden, looms over the garden, or sits in the dive
-    avoid: (p, r) => {
-      if (p.z > -70 && Math.hypot(p.x, p.z - 20) < 260) return true;
-      if (Math.abs(p.x) < r + 40 && p.z < -190 && p.z > -340) return true;
-      for (const e of eyes) {
-        const d = p.clone().sub(e), len = d.length();
-        if (d.normalize().angleTo(moonDir0) < Math.asin(Math.min(1, r / len)) + 0.08) return true;
-      }
-      return false;
-    },
-  });
-  own.add(sea.group);
+  const night = buildNightSky(moonDir0, ctx.lowDetail ? 2048 : 4096);
+  own.add(night.group);
   const moon = buildMoon(4.6);
   own.add(moon.group);
 
@@ -103,9 +91,8 @@ export function buildGarden(ctx: SetContext): BuiltSet {
   own.add(dust.group, leafPuffs.group);
   const notes = new NoteStream(48);
   own.add(notes.points);
-  const fireflies = new Drift({ count: 200, color: 0xd6ff6a, size: 0.3, box: new THREE.Vector3(80, 8, 80), speed: new THREE.Vector3(0.3, 0.1, -0.2), wobble: 1.3, opacity: 0.9, blending: THREE.AdditiveBlending, seed: 63 });
   const motes = new Drift({ count: 160, color: 0xe8ffc0, size: 0.24, box: new THREE.Vector3(60, 30, 60), speed: new THREE.Vector3(0.1, 0.35, 0), wobble: 0.8, opacity: 0.8, blending: THREE.AdditiveBlending, seed: 64 });
-  own.add(fireflies.points, motes.points);
+  own.add(motes.points);
 
   // ---------- soot sprites: out of the windows, away towards the moon ----------
   const houseC = new THREE.Vector3(HOUSE.x, 0, HOUSE.z);
@@ -263,6 +250,8 @@ export function buildGarden(ctx: SetContext): BuiltSet {
     { z: -40, p: new THREE.Vector3(8, 40, -66), n: 16, leaves: true, spread: 16, up: 4, size: 4.5 },
   ];
   let lastZ = 1e4;
+  /** the sea of cloud is there (drawn by the engine's cloud layer; see the lighting keys in DreamWorld.ts) */
+  let seaOn = false;
 
   const tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3(), seatW = new THREE.Vector3(), q = new THREE.Quaternion(), qY = new THREE.Quaternion(), yAxis = new THREE.Vector3(0, 1, 0);
   /** Put a member at a world point and turn (it is a child of the troupe frame). */
@@ -291,10 +280,21 @@ export function buildGarden(ctx: SetContext): BuiltSet {
     if (place.glow) place.glow.color.setRGB(1.35, 1.2, 1.0).multiplyScalar(1 + Math.sin(t * 7.3) * 0.015 + Math.sin(t * 2.9) * 0.02);
 
     // ---------- sky: the sea of cloud gathers as you climb; the big moon fades in the dive ----------
-    sea.opacity = smoothstep(16, 40, ry) * (1 - smoothstep(-243, -250, z));
-    sea.update(t, light);
-    moon.opacity = 1 - smoothstep(-243, -250, z);
+    const seaHere = smoothstep(16, 40, ry) * (1 - smoothstep(-243, -250, z));
+    moon.opacity = night.opacity = 1 - smoothstep(-243, -250, z);
     moon.update(camPos, light.sky ? light.sky.sunDir.value : moonDir0);
+    if (light.sky && light.fog) {
+      night.update(t, camPos, light.sky, light.fog.color);
+      // the paddies mirror the same sky
+      const wu = place.water?.uniforms;
+      if (wu) {
+        wu.uTime.value = t;
+        wu.uSkyTop.value.copy(light.sky.topColor.value); wu.uSkyMid.value.copy(light.sky.midColor.value); wu.uHorizon.value.copy(light.fog.color);
+        wu.uMoonDir.value.copy(light.sky.sunDir.value); wu.uFogColor.value.copy(light.fog.color); wu.uFogDensity.value = light.fog.density;
+        wu.uLamps.value[0].set(HOUSE.x + 6, 2.4, HOUSE.z, 0.5);
+      }
+    }
+    seaOn = seaHere > 0.5;
     // passing up through the top of the crown: the leaves close round you for a moment
     const leafy = cue(-z, 170, 175, 178, 183);
     if (leafy > 0) fx.wash(leafy * 0.22, 0x2a4a30);
@@ -325,9 +325,9 @@ export function buildGarden(ctx: SetContext): BuiltSet {
     }
 
     // ---------- fireflies near the ground, motes of light inside the crown ----------
-    fireflies.intensity = 1 - smoothstep(8, 22, ry);
-    if (fireflies.intensity > 0.01) fireflies.update(dt, t, tmp.set(camPos.x, place.height(camPos.x, camPos.z - 18) + 2.5, camPos.z - 18));
-    else fireflies.points.visible = false;
+    // the next scene's own ground is there from z -160 on, by when the sea of cloud lies over the valley
+    if (place.valley) place.valley.visible = z > -160;
+    if (place.fireflies) place.fireflies.amount = 1 - smoothstep(14, 34, ry);
     motes.intensity = smoothstep(-40, -70, z) * (1 - smoothstep(-172, -184, z));
     if (motes.intensity > 0.01) motes.update(dt, t, camPos); else motes.points.visible = false;
 
@@ -534,7 +534,7 @@ export function buildGarden(ctx: SetContext): BuiltSet {
         if (lastZ < -172) {
           const top = tree.crownTop(x, z);
           if (top > -Infinity) return top;
-          if (sea.opacity > 0.5) return 50;
+          if (seaOn) return 50;
         }
       }
       return place.height(x, z);

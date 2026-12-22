@@ -16,7 +16,9 @@ import { captionIndexAtZ, makeCurve } from '../worlds/anderson/layout';
  *  w=<world id>  u=<0..1> | z=<z on path> | beat=<caption index>&after=<du>
  *  yaw, pitch (degrees, relative to the rider's view), settle (s), fov
  *  cam=x,y,z&look=x,y,z (free camera instead of the rider's seat)
+ *  focus=<caption index> (build only the scenes near that story beat), low=1 (the low-detail build)
  *  W, H (pixels); act=<fn name on window> optional
+ * `window.__again('z=..&yaw=..')` takes another picture of the same built world.
  */
 const q = new URLSearchParams(location.search);
 const W = +(q.get('W') ?? 1280), H = +(q.get('H') ?? 720);
@@ -32,33 +34,41 @@ if (def.id === 'anderson' && focusCaption === undefined && q.get('all') !== '1')
   if (q.has('z')) focusCaption = captionIndexAtZ(+q.get('z')!);
   else if (q.has('u')) focusCaption = captionIndexAtZ(makeCurve().getPointAt(+q.get('u')!).z);
 }
-const world = def.build({ audio, camera: rig.camera, lowDetail: false, focusCaption });
+// for any world: focus=<caption index> builds only the scenes near that story beat, without moving the ride there
+if (q.has('focus')) focusCaption = +q.get('focus')!;
+renderer.fx.air.low = q.get('low') === '1';
+const world = def.build({ audio, camera: rig.camera, lowDetail: q.get('low') === '1', focusCaption });
 const buildMs = performance.now() - t0;
 const ride = new Ride(world.curve, world.speed, world.vehicle);
 if (world.speedAt) ride.profile = world.speedAt.bind(world);
-let u = 0;
-if (q.has('u')) u = +q.get('u')!;
-else if (q.has('beat')) u = world.captions[+q.get('beat')!][0] + +(q.get('after') ?? 0.012);
-else if (q.has('z')) {
-  const z = +q.get('z')!;
-  let lo = 0, hi = 1;
-  for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; if (world.curve.getPointAt(m).z > z) lo = m; else hi = m; }
-  u = (lo + hi) / 2;
-}
-const settle = +(q.get('settle') ?? 1);
-const moving = q.get('moving') === '1';
 const STEP = 1 / 60;
 const still = { consume: () => ({ dx: 0, dy: 0, wheel: 0 }), down: () => false } as unknown as Input;
-// back the ride up so it arrives at u after `settle` seconds when moving
-ride.speedTarget = moving ? 1 : 0;
-ride.state.s = ride.length * u - (moving ? world.speed * settle : 0);
-ride.state.time = moving ? 10 : 0;
-rig.yaw = rig.yawT = THREE.MathUtils.degToRad(+(q.get('yaw') ?? 0));
-rig.pitch = rig.pitchT = THREE.MathUtils.degToRad(+(q.get('pitch') ?? 0));
 const light = emptyLightingState();
 let t = 0;
-const free = q.get('cam');
-const step = () => {
+/** Park the ride where the params say, and run it for a while. */
+const run = (q: URLSearchParams) => {
+  let u = 0;
+  if (q.has('u')) u = +q.get('u')!;
+  else if (q.has('beat')) u = world.captions[+q.get('beat')!][0] + +(q.get('after') ?? 0.012);
+  else if (q.has('z')) {
+    const z = +q.get('z')!;
+    let lo = 0, hi = 1;
+    for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; if (world.curve.getPointAt(m).z > z) lo = m; else hi = m; }
+    u = (lo + hi) / 2;
+  }
+  const settle = +(q.get('settle') ?? 1);
+  const moving = q.get('moving') === '1';
+  // back the ride up so it arrives at u after `settle` seconds when moving
+  ride.speedTarget = moving ? 1 : 0;
+  ride.state.s = ride.length * u - (moving ? world.speed * settle : 0);
+  ride.state.time = moving ? 10 : 0;
+  rig.yaw = rig.yawT = THREE.MathUtils.degToRad(+(q.get('yaw') ?? 0));
+  rig.pitch = rig.pitchT = THREE.MathUtils.degToRad(+(q.get('pitch') ?? 0));
+  const steps = Math.max(1, Math.round(settle / STEP));
+  for (let i = 0; i < steps; i++) step(q);
+};
+const step = (q: URLSearchParams) => {
+  const free = q.get('cam');
   t += STEP;
   ride.update(STEP);
   world.update(STEP, ride.state);
@@ -74,12 +84,11 @@ const step = () => {
   applyLighting(light, world, renderer, free ? rig.camera.position : ride.state.position);
   world.sky.update(rig.camera.position, t);
 };
-const steps = Math.max(1, Math.round(settle / STEP));
-for (let i = 0; i < steps; i++) step();
+run(q);
 renderer.setScene(world.scene, rig.camera);
 // for profiling from a test driver: what is drawn, and from where
 (window as unknown as { __shot: unknown }).__shot = { world, camera: rig.camera };
-setTimeout(() => {
+const draw = () => {
   // count what the scene itself costs (the composer's passes would hide it)
   const gl = renderer.renderer;
   gl.info.autoReset = false; gl.info.reset();
@@ -93,4 +102,7 @@ setTimeout(() => {
     calls: info.render.calls, tris: info.render.triangles, active: world.subjects.filter((s) => s.active).map((s) => s.id).join(','),
     caption: world.captions.filter((c) => c[0] <= ride.state.u).pop()?.[1],
   };
-}, 0);
+};
+setTimeout(draw, 0);
+// another picture from the same page, without building the world again: the params that place the ride and camera
+(window as unknown as { __again: unknown }).__again = (query: string) => { run(new URLSearchParams(query)); draw(); };
