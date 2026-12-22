@@ -558,6 +558,8 @@ export function buildPlace(o: PlaceOpts): Place {
   const valley = night && paddy && o.zLimit !== undefined
     ? buildValley({ z: o.zLimit, height: worldH, wild: natural, colour, ground: groundMat, water: paddy.material, lowDetail: o.lowDetail }) : null;
   if (valley) group.add(valley);
+  // The ground has the dearest shader here and the grass hides much of it, so it is drawn after the other solid things.
+  group.traverse((c) => { if ((c as THREE.Mesh).material === groundMat) c.renderOrder = 1; });
 
   optimize(props);
   group.add(live);

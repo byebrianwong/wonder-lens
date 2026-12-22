@@ -25,12 +25,6 @@ export interface RideViewOptions {
   settle?: number;
 }
 
-/**
- * The share of a scene's materials drawn ahead of the picture. On one core a tenth splits the work of the slowest
- * views (the Dream garden's three) about evenly, 6 to 10 s in each step; with none of it ahead, `play` took 13 to 15 s.
- */
-const AHEAD = 0.1;
-
 const drawn = new WeakMap<HTMLElement, Promise<void>>();
 
 /** Resolves once a ride view's canvas has its picture. Stories await this in `play`, and Chromatic waits for `play`. */
@@ -76,53 +70,74 @@ export function rideView(def: WorldDef, o: RideViewOptions): HTMLElement {
   const steps = Math.round((o.settle ?? 1) / STEP);
   for (let i = 1; i < steps; i++) step();
 
+  trimCasters(world, rig.camera);
   trimShaders(world);
   renderer.setScene(world.scene, rig.camera);
-  // The first frame compiles every shader, which takes seconds in a software renderer. Chromatic allows a story 15 s to
-  // render and 15 s more for `play` (chromatic.com/docs/delay), so part of that work is done here and the rest in `play`.
-  drawAhead(world, renderer, rig.camera);
+  // The first frame compiles every shader, which takes seconds in a software renderer.
+  // Draw it after the story has rendered, so it counts against the play step's time instead.
   let disposed = false;
-  drawn.set(canvas, new Promise<void>((resolve) => setTimeout(() => { if (!disposed) renderer.render(t); resolve(); }, 0)));
+  drawn.set(canvas, new Promise<void>((resolve) => setTimeout(() => { if (!disposed) { bakeSky(world, renderer, rig.camera); renderer.render(t); } resolve(); }, 0)));
 
   holdStage(() => { disposed = true; world.dispose(); renderer.dispose(); });
   return canvas;
 }
 
 /**
- * Do part of the first frame's work, and wait until it is done: the shadow map, the baked sky if the world has one, and
- * the shaders of the scene's first few materials. Those are drawn into a single pixel, which compiles them and costs
- * little else. The picture itself is drawn in full afterwards. (Water that mirrors the baked sky needs it made before
- * the frame begins, too.)
+ * Bake the sky, in a world that has a baked one, before the picture is begun. It is made when it is first about to be
+ * drawn, which in the picture itself is after the water that mirrors it. This draws the scene from too far off to see
+ * anything but the sky, into a single pixel. The shadow map is drawn along with it and kept, since nothing moves after.
  */
-function drawAhead(world: BuiltWorld, renderer: Renderer, camera: THREE.Camera) {
+function bakeSky(world: BuiltWorld, renderer: Renderer, camera: THREE.Camera) {
   const r = renderer.renderer, target = renderer.composer.renderTarget1, before = r.getRenderTarget();
+  const far = camera.clone();
+  far.position.y = 1e6;
   target.scissor.set(0, 0, 1, 1);
   target.scissorTest = true;
   r.setRenderTarget(target);
-
-  // The shadow map and the baked sky, through a camera that looks the same way from too far off to see anything else.
-  // Nothing moves before the picture, so the shadow map is drawn only once.
-  const nowhere = camera.clone();
-  nowhere.position.y = 1e6;
-  r.render(world.scene, nowhere);
+  r.render(world.scene, far);
+  r.setRenderTarget(before);
   r.shadowMap.autoUpdate = false;
-
-  const worn = new Map<THREE.Object3D, THREE.Material>();
-  world.scene.traverseVisible((o) => {
-    const m = (o as THREE.Mesh).material;
-    if (m) worn.set(o, Array.isArray(m) ? m[0] : m);
-  });
-  const materials = [...new Set(worn.values())];
-  const later = new Set(materials.slice(Math.ceil(materials.length * AHEAD)));
-  const masks = new Map<THREE.Object3D, number>();
-  for (const [o, m] of worn) if (later.has(m)) { masks.set(o, o.layers.mask); o.layers.mask = 0; }
-  r.render(world.scene, camera);
-  for (const [o, mask] of masks) o.layers.mask = mask;
-
-  r.readRenderTargetPixels(target, 0, 0, 1, 1, new Uint16Array(4)); // (returns once everything before it is drawn)
   target.scissorTest = false;
   target.scissor.set(0, 0, target.width, target.height);
-  r.setRenderTarget(before);
+}
+
+/**
+ * Cast only the shadows that can fall inside the picture. An object is left out when it stands wholly outside one side
+ * of the camera's view and the light leads no nearer to that side. (On the tree top, the crown's dome is behind the
+ * camera and casts backwards; its shadow alone took over a second to draw.)
+ */
+function trimCasters(world: BuiltWorld, camera: THREE.Camera) {
+  world.scene.updateMatrixWorld();
+  camera.updateMatrixWorld();
+  const view = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+  const along = world.sun.target.getWorldPosition(new THREE.Vector3()).sub(world.sun.getWorldPosition(new THREE.Vector3()));
+  const sides = view.planes.filter((p) => p.normal.dot(along) <= 0);
+  const v = new THREE.Vector3(), m = new THREE.Matrix4();
+  world.scene.traverse((o) => {
+    const mesh = o as THREE.InstancedMesh;
+    if (!mesh.isMesh || !mesh.castShadow || !mesh.frustumCulled || (o as THREE.SkinnedMesh).isSkinnedMesh) return;
+    let outside = sides;
+    const stays = () => (outside = outside.filter((p) => p.distanceToPoint(v) < 0)).length > 0;
+    if (mesh.isInstancedMesh) {
+      mesh.geometry.computeBoundingBox();
+      const { min, max } = mesh.geometry.boundingBox!;
+      for (let i = 0; i < mesh.count; i++) {
+        mesh.getMatrixAt(i, m);
+        m.premultiply(mesh.matrixWorld);
+        for (let c = 0; c < 8; c++) {
+          v.set(c & 1 ? max.x : min.x, c & 2 ? max.y : min.y, c & 4 ? max.z : min.z).applyMatrix4(m);
+          if (!stays()) return;
+        }
+      }
+    } else {
+      const at = mesh.geometry.attributes.position;
+      for (let i = 0; i < at.count; i++) {
+        v.fromBufferAttribute(at, i).applyMatrix4(mesh.matrixWorld);
+        if (!stays()) return;
+      }
+    }
+    mesh.castShadow = false;
+  });
 }
 
 /**
