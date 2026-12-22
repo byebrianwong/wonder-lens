@@ -11,11 +11,13 @@ import { cloudNoiseTexture } from '../../../engine/Noise3D';
  * ray that has cloud on it, so the fine march skips clear air. How long that takes also decides how big the picture
  * is, so a fast graphics card gets sharp clouds and a slow one does not keep the rider waiting. The game draws one
  * frame of everything while the loading card is up (Renderer.precompileShadows), so all this happens before the ride
- * starts. After that a cloud costs a few texture reads. The picture holds how much moonlight and how much sky light each cloud scatters, not colours, so it still
- * follows the lighting keys.
+ * starts. After that a cloud costs a few texture reads. The picture holds how much moonlight and how much sky light
+ * each cloud scatters, not colours, so it still follows the lighting keys.
  */
 
 const TOP = 0.95; // radians above the horizon the picture reaches
+const STRIP = 64; // how many pixels of its width are drawn at a time
+const SMALL = 1536; // its width on a slow machine
 
 const BAKE_FRAG = /* glsl */ `
   uniform highp sampler3D tNoise; uniform vec3 uMoon; uniform sampler2D tSurvey; varying vec2 vUv;
@@ -206,8 +208,9 @@ export interface NightSky {
 /**
  * `moon` is the direction the clouds are lit from. `width` is the size of the cloud picture; left out, it depends on
  * how fast the machine is: a full-HD screen shows about 4800 pixels to the whole circle, and a zoomed view more.
+ * `still` draws only the parts of the sky the camera has looked at, for a single picture from a slow renderer.
  */
-export function buildNightSky(moon: THREE.Vector3, width?: number): NightSky {
+export function buildNightSky(moon: THREE.Vector3, o: { width?: number; still?: boolean } = {}): NightSky {
   const group = new THREE.Group();
   const target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false, wrapS: THREE.RepeatWrapping, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
   const noise = cloudNoiseTexture();
@@ -224,10 +227,8 @@ export function buildNightSky(moon: THREE.Vector3, width?: number): NightSky {
   stars.frustumCulled = clouds.frustumCulled = false;
   group.add(stars, clouds);
 
-  let baked = false;
-  stars.onBeforeRender = (r) => {
-    if (baked) return;
-    baked = true;
+  /** Finds where the clouds are and how big the picture will be; gives back the function that draws one strip of it. */
+  const begin = (r: THREE.WebGLRenderer, width = 0) => {
     const survey = new THREE.WebGLRenderTarget(512, 128, { type: THREE.HalfFloatType, depthBuffer: false, wrapS: THREE.RepeatWrapping, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
     const pass = (defines: Record<string, number | string>) => new THREE.ShaderMaterial({
       defines, uniforms: { tNoise: { value: noise }, uMoon: { value: moon.clone().normalize() }, tSurvey: { value: null as THREE.Texture | null } },
@@ -235,44 +236,82 @@ export function buildNightSky(moon: THREE.Vector3, width?: number): NightSky {
     });
     const find = pass({ SURVEY: 1 });
     const quad = new FullScreenQuad(find);
-    const prev = r.getRenderTarget();
-    const shadows = r.shadowMap.autoUpdate;
-    r.shadowMap.autoUpdate = false;
     const wait = () => r.readRenderTargetPixels(survey, 0, 0, 1, 1, new Uint16Array(4));
-    r.setRenderTarget(survey);
     if (!width) {
       // the first draw compiles the shader; the second is timed, and the picture takes about 100 times as long at 6144
       survey.scissorTest = true; survey.scissor.set(0, 0, 1, 1); r.setRenderTarget(survey);
       quad.render(r); wait();
-      survey.scissorTest = false; r.setRenderTarget(survey);
+      survey.scissorTest = false;
     }
     const t0 = performance.now();
+    r.setRenderTarget(survey);
     quad.render(r);
     if (!width) {
       wait();
       const ms = performance.now() - t0;
-      width = ms < 8 ? 6144 : ms < 30 ? 4096 : 1536;
+      width = ms < 8 ? 6144 : ms < 30 ? 4096 : SMALL;
     }
     const height = Math.round(width / 5);
     target.setSize(width, height);
+    target.scissorTest = true;
     cloudU.uTexel.value.set(1 / width, 1 / height);
     // the finest steps are worth taking only where the picture is big enough to show them
     const mat = pass({ STEPS: 260, FINE: width > 2048 ? '0.045' : '0.075' });
     mat.uniforms.tSurvey.value = survey.texture;
     quad.material = mat;
     // in strips, so no single draw keeps the GPU busy for long
-    const strips = Math.ceil(width / 128);
-    target.scissorTest = true;
-    for (let i = 0; i < strips; i++) {
-      const x0 = Math.floor((width * i) / strips), x1 = Math.floor((width * (i + 1)) / strips);
-      target.scissor.set(x0, 0, x1 - x0, height);
-      r.setRenderTarget(target);
-      quad.render(r);
+    const strips = Math.ceil(width / STRIP);
+    return {
+      strips, wait, large: width > SMALL,
+      draw(i: number) {
+        const x0 = Math.floor((width * i) / strips), x1 = Math.floor((width * (i + 1)) / strips);
+        target.scissor.set(x0, 0, x1 - x0, height);
+        r.setRenderTarget(target);
+        quad.render(r);
+      },
+      end() { target.scissorTest = false; quad.dispose(); mat.dispose(); find.dispose(); survey.dispose(); },
+    };
+  };
+
+  /** Which strips the camera can see any of. */
+  const ray = new THREE.Vector3(), eye = new THREE.Vector3();
+  const seen = (camera: THREE.Camera, strips: number) => {
+    const out = new Set<number>();
+    eye.setFromMatrixPosition(camera.matrixWorld);
+    for (let y = -8; y <= 8; y++) for (let x = -24; x <= 24; x++) {
+      ray.set(x / 24, y / 8, 0.5).unproject(camera).sub(eye).normalize();
+      const at = Math.atan2(ray.x, -ray.z) / (Math.PI * 2) + 0.5;
+      // (a little to both sides, for the drift and the ragged edges)
+      for (const m of [-0.012, 0, 0.012]) out.add(Math.floor((((at + m) % 1) + 1) % 1 * strips) % strips);
     }
-    target.scissorTest = false;
+    return out;
+  };
+
+  let bake: ReturnType<typeof begin> | null = null, left: Set<number> | null = null;
+  stars.onBeforeRender = (r, _scene, camera) => {
+    if (left && !left.size) return;
+    const prev = r.getRenderTarget(), shadows = r.shadowMap.autoUpdate;
+    r.shadowMap.autoUpdate = false;
+    const all = (n: number) => new Set(Array.from({ length: n }, (_, i) => i));
+    bake ??= begin(r, o.width);
+    left ??= all(bake.strips);
+    const t0 = performance.now();
+    for (const i of o.still ? seen(camera, bake.strips) : [...left]) {
+      if (!left.delete(i)) continue;
+      bake.draw(i);
+      // the timing can be wrong (some browsers round the clock): when a large picture turns out slow, make a small one
+      if (o.width || !bake.large || left.size % 8 || left.size < bake.strips / 2) continue;
+      bake.wait();
+      if (performance.now() - t0 < 1500) continue;
+      bake.end();
+      bake = begin(r, SMALL);
+      left = all(bake.strips);
+      for (const k of [...left]) if (left.delete(k)) bake.draw(k);
+      break;
+    }
+    if (!left.size) bake.end();
     r.setRenderTarget(prev);
     r.shadowMap.autoUpdate = shadows;
-    quad.dispose(); mat.dispose(); find.dispose(); survey.dispose();
   };
 
   return {

@@ -47,34 +47,44 @@ const BODY: Array<[number, number]> = [
   [4.95, 0], [4.87, 0.5], [4.66, 1.0], [4.22, 1.38], [3.6, 1.6], [2.85, 1.82], [2.0, 1.97], [1.2, 1.9], [0.55, 1.5], [0.14, 0.85], [0.0, 0.0],
 ];
 
+/** The outline of the belly, as a mask W wide. Every Totoro of a size has the same one, so it is worked out once. */
+const bellies = new Map<string, HTMLCanvasElement>();
+function bellyShape(W: number, bellyTop: number, bellyBottom: number) {
+  const key = `${W} ${bellyTop} ${bellyBottom}`, had = bellies.get(key);
+  if (had) return had;
+  const H = W / 2;
+  const mask = document.createElement('canvas');
+  mask.width = W; mask.height = H;
+  const mg = mask.getContext('2d')!;
+  const img = mg.createImageData(W, H);
+  const P = (bellyTop + bellyBottom) / 2, B = (bellyBottom - bellyTop) / 2, A = 0.95;
+  const y0 = Math.floor((bellyTop - 0.1) / Math.PI * H), y1 = Math.ceil((bellyBottom + 0.1) / Math.PI * H);
+  const x0 = Math.floor((0.25 - 0.2) * W), x1 = Math.ceil((0.25 + 0.2) * W);
+  for (let y = Math.max(0, y0); y < Math.min(H, y1); y++) {
+    const polar = ((y + 0.5) / H) * Math.PI;
+    for (let x = x0; x < x1; x++) {
+      const around = ((x + 0.5) / W - 0.25) * TAU;
+      // a rounded shield: wider towards the bottom, with a ragged furry edge
+      const widen = lerp(0.82, 1.08, clamp((polar - bellyTop) / (2 * B), 0, 1));
+      let e = (around / (A * widen)) ** 2 + ((polar - P) / B) ** 2;
+      e += (noise2(x * 0.09, y * 0.09) - 0.5) * 0.16 + (noise2(x * 0.5, y * 0.25) - 0.5) * 0.08;
+      const a = 1 - smoothstep(0.9, 1.0, e);
+      img.data[(y * W + x) * 4 + 3] = Math.round(a * 255);
+    }
+  }
+  mg.putImageData(img, 0, 0);
+  bellies.set(key, mask);
+  return mask;
+}
+
 /** Fur with the cream belly and chevrons painted on, for the sculpted body (sphere UVs). */
 function totoroSkin(o: { fur: number; belly: number | null; chevrons: boolean; seed: number; w: number; bellyTop: number; bellyBottom: number; chevronRows: Array<{ polar: number; around: number[] }> }) {
-  const W = o.w, H = W / 2;
+  const W = o.w;
   const p = sphereFur(o.fur, o.seed, { w: W, contrast: 1 });
   if (o.belly !== null) {
     const cream = sphereFur(o.belly, o.seed + 1, { w: W, contrast: 0.55 });
-    const mask = document.createElement('canvas');
-    mask.width = W; mask.height = H;
-    const mg = mask.getContext('2d')!;
-    const img = mg.createImageData(W, H);
-    const P = (o.bellyTop + o.bellyBottom) / 2, B = (o.bellyBottom - o.bellyTop) / 2, A = 0.95;
-    const y0 = Math.floor((o.bellyTop - 0.1) / Math.PI * H), y1 = Math.ceil((o.bellyBottom + 0.1) / Math.PI * H);
-    const x0 = Math.floor((0.25 - 0.2) * W), x1 = Math.ceil((0.25 + 0.2) * W);
-    for (let y = Math.max(0, y0); y < Math.min(H, y1); y++) {
-      const polar = ((y + 0.5) / H) * Math.PI;
-      for (let x = x0; x < x1; x++) {
-        const around = ((x + 0.5) / W - 0.25) * TAU;
-        // a rounded shield: wider towards the bottom, with a ragged furry edge
-        const widen = lerp(0.82, 1.08, clamp((polar - o.bellyTop) / (2 * B), 0, 1));
-        let e = (around / (A * widen)) ** 2 + ((polar - P) / B) ** 2;
-        e += (noise2(x * 0.09, y * 0.09) - 0.5) * 0.16 + (noise2(x * 0.5, y * 0.25) - 0.5) * 0.08;
-        const a = 1 - smoothstep(0.9, 1.0, e);
-        img.data[(y * W + x) * 4 + 3] = Math.round(a * 255);
-      }
-    }
-    mg.putImageData(img, 0, 0);
     cream.g.globalCompositeOperation = 'destination-in';
-    cream.g.drawImage(mask, 0, 0);
+    cream.g.drawImage(bellyShape(W, o.bellyTop, o.bellyBottom), 0, 0);
     p.g.drawImage(cream.canvas, 0, 0);
     if (o.chevrons) {
       const k = W / 1024;

@@ -83,7 +83,7 @@ function build(ctx: WorldContext): BuiltWorld {
   cameraAnchor.add(lens.mesh);
 
   // ---------- the scenes ----------
-  const sctx: SetContext = { rng, road, lights, camera: ctx.camera, lowDetail: ctx.lowDetail, scene, mount, fx, vehicle };
+  const sctx: SetContext = { rng, road, lights, camera: ctx.camera, lowDetail: ctx.lowDetail, still: ctx.focusCaption !== undefined, scene, mount, fx, vehicle };
   // ---------- story beats (built before the scenes: a ride view uses one to decide what to build) ----------
   const captions: Array<[number, string]> = [
     [0.003, "Totoro's garden, at midnight"],
@@ -100,9 +100,10 @@ function build(ctx: WorldContext): BuiltWorld {
   ];
 
   // A Storybook ride view sees one point of the ride, so it builds only the scenes that can be drawn there
-  // (a scene is drawn from up to 460 units before its stretch to 340 after it); the game builds them all.
+  // (a scene is drawn from up to 460 units before its stretch to 340 after it, the fields from 70 before); the game
+  // builds them all.
   const focus = ctx.focusCaption !== undefined ? curve.getPointAt(clamp(captions[Math.min(ctx.focusCaption, captions.length - 1)][0] + 0.012, 0, 1)).z : null;
-  const near = (id: SetId) => focus === null || (focus <= SETS[id].z0 + 460 && focus >= SETS[id].z1 - 340);
+  const near = (id: SetId) => focus === null || (focus <= SETS[id].z0 + (id === 'fields' ? 80 : 460) && focus >= SETS[id].z1 - 340);
   const skip = (id: SetId): BuiltSet => ({ id, group: new THREE.Group(), show: [2, 2], occluders: [], subjects: [], water: -Infinity, floor: () => 0, update() { /* not built */ } });
   const builders: Record<SetId, (c: SetContext) => BuiltSet> = {
     garden: buildGarden, fields: buildFields, forest: buildForest, sky: buildSky, laputa: buildLaputa,
