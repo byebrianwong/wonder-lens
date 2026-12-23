@@ -4,6 +4,8 @@ import { Rng, clamp, smoothstep } from '../../../engine/math';
 import { mergeStatic } from '../../../engine/Builders';
 import { AngleSpring, Spring } from '../../../engine/Rig';
 import { makeNoFace, makeRadishSpirit, makeSootSprites } from '../../ghibli/characters';
+import { inTime } from '../layout';
+import type { Chain } from '../../../game/Chains';
 import { FILMS, forwardOf, optimize, type BuiltSet, type SetContext } from '../common';
 import { buildAburaya } from '../bathhouse/aburaya';
 import { buildBoilerRoom, BULBS, DRAWERS } from '../bathhouse/boilerRoom';
@@ -103,8 +105,8 @@ export function buildBathhouse(ctx: SetContext): BuiltSet {
   live.add(bathAnchor);
   const bathS = new Subject({
     id: 'bathhouse', name: 'The Aburaya', from: FILMS.spirited, group: bathAnchor, radius: 30, base: 900, rarity: 'rare',
-    hint: 'The bathhouse of the spirits, across the red bridge at dusk. Take it while its lanterns are lighting up, just after you come out of the door.',
-    poses: { lanterns: { label: 'The lanterns lighting up', mult: 1.6 } }, maxDistance: 400,
+    hint: 'The bathhouse of the spirits, across the red bridge at dusk. Take it while its lanterns are lighting up, just after you come out of the door. Feed No-Face on the bridge, and if the radish spirit bows, every lantern lights again.',
+    poses: { lanterns: { label: 'The lanterns lighting up', mult: 1.6 }, relight: { label: 'Every lantern again', mult: 1.6 } }, maxDistance: 400,
     // on from when the inner doors of Howl's castle have opened onto it, so the cue can show before the lanterns light
     update: (_dt, ride) => { const z = zOf(ride); bathS.active = z < -1784 && z > -1990; },
     cue: momentCue(ctx, -1800),
@@ -127,6 +129,8 @@ export function buildBathhouse(ctx: SetContext): BuiltSet {
   const nfAnchor = new THREE.Object3D();
   nfBridge.group.add(nfAnchor);
   let riding = false;
+  /** seconds until he holds out gold for the acorn he was given (part of a chain reaction), or -1 */
+  let thanksIn = -1;
   const current = () => (riding ? nfRide : nfBridge);
   const setRiding = (on: boolean) => {
     if (on === riding) return;
@@ -136,7 +140,7 @@ export function buildBathhouse(ctx: SetContext): BuiltSet {
   };
   const noFaceS = new Subject({
     id: 'noface', name: 'No-Face', from: FILMS.spirited, group: nfAnchor, radius: 2.0, base: 1350, rarity: 'legendary',
-    hint: 'Standing by the left railing halfway across the bridge. Call and he offers gold; throw an acorn and he gulps it. Look behind you after you pass him.',
+    hint: 'Standing by the left railing halfway across the bridge. Call and he offers gold; throw an acorn and he gulps it, then holds out gold for all the guests to see. Look behind you after you pass him.',
     poses: { offer: { label: 'Offering gold', mult: 1.9 }, gulp: { label: 'Gulp', mult: 1.8 } }, centerOffset: new THREE.Vector3(0, 2.9, 0),
     facing: () => forwardOf(current().group)(),
     onCall: () => { current().offer(); noFaceS.setPose('offer', 4); return true; },
@@ -242,6 +246,35 @@ export function buildBathhouse(ctx: SetContext): BuiltSet {
   });
   subjects.push(sootS);
 
+  // ---------- chain reactions ----------
+  /** the lanterns go out towards the bathhouse and light up again from it: seconds since it began, or -1 */
+  let relightT = -1, riderZ = 0;
+  const sootPos = new THREE.Vector3();
+  const chains: Chain[] = [
+    {
+      id: 'gold', name: 'Gold on the bridge', from: FILMS.spirited,
+      hint: 'On the red bridge, throw No-Face an acorn. Wait until the lanterns have all lit, and the chain goes one further.',
+      links: [
+        { from: noFaceS, to: kasugaS, lead: () => { thanksIn = 1.2; return inTime(riderZ, 2.4, -1905); }, react: () => kasugaS.cause('call') },
+        { from: kasugaS, to: radishS, lead: () => inTime(riderZ, 1.5, -1935), react: () => radishS.cause('call') },
+        {
+          from: radishS, to: bathS, lead: () => (riderZ < -1862 ? 1.5 : null),
+          react: () => { relightT = 0; bathS.setPose('relight', 3.2); return true; },
+        },
+      ],
+    },
+    {
+      id: 'boiler', name: 'Kamaji wants it back', from: FILMS.spirited,
+      hint: 'In the boiler room, throw an acorn among the soot sprites carrying coal.',
+      links: [
+        { from: sootS, to: kamajiS, lead: () => inTime(riderZ, 1.4, -2058), react: () => kamajiS.cause('item', sootS.center(sootPos)) },
+        { from: kamajiS, to: sootS, lead: () => inTime(riderZ, 1.6, -2055), react: () => sootS.cause('call') },
+        // No-Face, if he is riding behind you, offers to pay for it
+        { from: kamajiS, to: noFaceS, lead: () => inTime(riderZ, 1.2, -2049), react: () => noFaceS.cause('call') },
+      ],
+    },
+  ];
+
   // ---------- paper birds ----------
   const W = BOILER.window;
   const birds = new PaperBirds(ctx.lowDetail ? 170 : 320, V((W.x0 + W.x1) / 2, (W.y0 + W.y1) / 2, BOILER.z1 - 1), W.x1 - W.x0, W.y1 - W.y0, 6161);
@@ -271,7 +304,7 @@ export function buildBathhouse(ctx: SetContext): BuiltSet {
   const sootP = new THREE.Vector3();
   return {
     // shown once the castle's front doors have shut behind the rider, and until Haku is out of the window
-    id: 'bathhouse', group, show: [road.u(-1776), road.u(-2080)], occluders, subjects, floor, water: WATER,
+    id: 'bathhouse', group, show: [road.u(-1776), road.u(-2080)], occluders, subjects, chains, floor, water: WATER,
     bump(z) {
       // a jolt each time the Catbus lands, two steps at a time, fading out where the flight eases at its ends
       if (z > STAIRS.top + 3 || z < STAIRS.bottom + 4) return 0;
@@ -288,6 +321,15 @@ export function buildBathhouse(ctx: SetContext): BuiltSet {
       // ---- the lantern wave: out from the bathhouse as the rider crosses the first part of the bridge ----
       const k = clamp((-1800 - z) / 60, 0, 1);
       WAVE.radius.value = k <= 0 ? 0 : k >= 1 ? 5000 : 300 * Math.pow(k, 1.6);
+      riderZ = z;
+      if (relightT >= 0) {
+        relightT += dt;
+        // out towards the bathhouse in half a second, then back over everything
+        const out = 1 - clamp(relightT / 0.5, 0, 1), on = clamp((relightT - 0.65) / 1.9, 0, 1);
+        if (on < 1) WAVE.radius.value = relightT < 0.6 ? 170 * out * out : 300 * Math.pow(on, 1.6);
+        else relightT = -1;
+      }
+      if (thanksIn > 0 && (thanksIn -= dt) <= 0) { current().offer(); noFaceS.setPose('offer', 4); }
       if (z < -1800 && z > -1872) bathS.setPose('lanterns', 0.5);
       water.update(t, camPos, fog, 1 - smoothstep(-1795, -1905, z));
       plumes.update(t, fog);

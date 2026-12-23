@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { AmbienceProfile, AudioEngine, EnvLevels } from '../engine/Audio';
 import type { Sky } from '../engine/Sky';
 import type { Subject } from './Subject';
+import type { Chain } from './Chains';
 
 export interface RideState {
   /** progress 0..1 along the path */
@@ -118,6 +119,8 @@ export interface BuiltWorld {
    * photo book lists each still with a hint until it has been matched.
    */
   filmStills?: FilmStill[];
+  /** Optional: how its characters set each other off when one reacts to a thrown item (see Chains.ts). */
+  chains?: Chain[];
   dispose(): void;
 }
 

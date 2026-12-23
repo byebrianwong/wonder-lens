@@ -27,7 +27,7 @@ export function buildKiki(camera: THREE.Camera) {
   };
   const kikiS: Subject = new Subject({
     id: 'kiki', name: 'Kiki', from: FILMS.kiki, group: kiki.group, radius: 1.3, base: 950, rarity: 'rare',
-    hint: 'She flies with the Catbus over the clouds at sunrise. Play the ocarina and she comes alongside and waves; toss an acorn near her broom and it wobbles.',
+    hint: 'She flies with the Catbus over the clouds at sunrise. Play the ocarina and she comes alongside and waves; toss an acorn near her broom and it wobbles, and the airship sees it.',
     poses: { wave: { label: 'Waving hello', mult: 1.7 }, swerve: { label: 'Wobbling broom', mult: 1.4 } },
     centerOffset: new THREE.Vector3(0, 1.0, 0.2), facing: forwardOf(kiki.head), maxDistance: 120,
     onCall: () => { kiki.wave(); kikiS.setPose('wave', 2.5); kk.closeT = 4; return true; },
@@ -120,7 +120,7 @@ export function buildKiki(camera: THREE.Camera) {
     kiki.lookTarget = close > 0.1 || near < 14 ? eye : null;
     kiki.update(dt, t);
   };
-  return { group: kiki.group, subjects: [kikiS, jijiS], update, hide: off };
+  return { group: kiki.group, subjects: [kikiS, jijiS] as const, update, hide: off };
 }
 
 /** The airship's drift, by the rider's z: from ahead on the left, past the rider about 90 units out, then behind. */

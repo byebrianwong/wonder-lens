@@ -9,7 +9,8 @@ import { addGroundDetail, paintedDetailTexture } from '../../../engine/Ground';
 import { Drift } from '../../../engine/Particles';
 import { Heading } from '../../../engine/Rig';
 import { Rng, TAU, clamp, fbm, lerp, smoothstep } from '../../../engine/math';
-import { CASTLE_ROOM } from '../layout';
+import { CASTLE_ROOM, inTime } from '../layout';
+import type { Chain } from '../../../game/Chains';
 import { FILMS, forwardOf, type BuiltSet, type SetContext } from '../common';
 import { makeHowlCastle } from '../howl/castle';
 import { makeTurnipHead } from '../howl/turnipHead';
@@ -236,6 +237,9 @@ export function buildMeadow(ctx: SetContext): BuiltSet {
   // ---------------------------------------------------------------- the castle, its smoke and the splashes
   const smoke = new Smoke(260, 1757);
   outside.add(smoke.mesh);
+  // petals on the wind have their own pool, so a gust does not use up the castle's smoke
+  const petalWind = new Smoke(320, 1758);
+  outside.add(petalWind.mesh);
   const ripples = new Ripples(72, 0.03);
   outside.add(ripples.mesh);
   const castle = makeHowlCastle({ profile: (zl) => road.at(HOME.z + zl).y, smoke, rng: new Rng(1759) });
@@ -356,7 +360,7 @@ export function buildMeadow(ctx: SetContext): BuiltSet {
   });
   const thS: Subject = new Subject({
     id: 'turniphead', name: 'Turnip Head', from: FILMS.howl, group: th.group, radius: 1.6, base: 900, rarity: 'rare',
-    hint: 'The scarecrow hops along on his one leg on the left of the path, from the flowers down to the lake shore. Play the ocarina and he bows and tips his hat; throw an acorn and he spins round on his stick.',
+    hint: 'The scarecrow hops along on his one leg on the left of the path, from the flowers down to the lake shore. Play the ocarina and he bows and tips his hat; throw an acorn and he spins round on his stick, and the petals he throws up go a long way.',
     poses: { bow: { label: 'Turnip Head tips his hat', mult: 1.6 }, spin: { label: 'A spin on one leg', mult: 1.5 } },
     centerOffset: new THREE.Vector3(0, 2.1, 0), facing: forwardOf(th.group), maxDistance: 110, reactRange: 9,
     update: (_dt, ride) => { thS.active = within(ride.position.z, -1505, -1705); },
@@ -385,9 +389,49 @@ export function buildMeadow(ctx: SetContext): BuiltSet {
   });
   const subjects = [castleS, thS, calS, hutS];
 
+  // ---------------------------------------------------------------- chain reaction: petals on the wind
+  /** petals blowing from one place to another, a stream that takes `T` seconds */
+  const gusts: Array<{ from: THREE.Vector3; to: THREE.Vector3; t: number; T: number; size: number }> = [];
+  const gust = (from: THREE.Vector3, to: THREE.Vector3) => {
+    const T = clamp(from.distanceTo(to) / 34, 0.9, 2.4);
+    // bigger over the water, where they are far off
+    gusts.push({ from, to, t: 0, T, size: from.distanceTo(to) > 45 ? 0.95 : 0.5 });
+    return T;
+  };
+  const PETALS = [0xf2a0c0, 0xfbf8ee, 0xf7d43a, 0x8fb4f0];
+  let riderZ = 0;
+  const gustP = new THREE.Vector3(), gustV = new THREE.Vector3();
+  const blow = (dt: number) => {
+    for (let i = gusts.length - 1; i >= 0; i--) {
+      const g = gusts[i];
+      const k0 = g.t / g.T;
+      g.t += dt;
+      const k = Math.min(1, g.t / g.T);
+      gustV.subVectors(g.to, g.from).divideScalar(g.T).multiplyScalar(0.6);
+      // petals every step along the way, winding round the line of the wind
+      for (let q = k0; q < k; q += 0.012) {
+        gustP.lerpVectors(g.from, g.to, q);
+        const a = q * 26;
+        gustP.y += Math.sin(q * Math.PI) * 5 + Math.sin(a) * 0.9; gustP.x += Math.cos(a) * 0.9;
+        petalWind.emit(gustP, { n: 3, vel: gustV, spread: 1.8, size: g.size, grow: 1.1, life: 1.3, color: rng.pick(PETALS), alpha: 1, jitter: 0.9 });
+      }
+      if (k >= 1) gusts.splice(i, 1);
+    }
+  };
+  const chains: Chain[] = [{
+    id: 'petals', name: 'Petals up its nose', from: FILMS.howl,
+    hint: "In Howl's meadow, throw an acorn at Turnip Head as he hops along beside you.",
+    links: [
+      // his spin throws petals up into the windmill, which blows them on to the castle, which sneezes
+      { from: thS, to: hutS, lead: () => inTime(riderZ, gust(thS.center(), hut.wheel.getWorldPosition(new THREE.Vector3())), -1700), react: () => hutS.cause('call') },
+      { from: hutS, to: castleS, lead: () => inTime(riderZ, gust(hut.wheel.getWorldPosition(new THREE.Vector3()), castleS.center()) + 0.3, -1762), react: () => castleS.cause('item') },
+      { from: castleS, to: thS, lead: () => inTime(riderZ, gust(castleS.center(), thS.center()), -1705), react: () => thS.cause('item') },
+    ],
+  }];
+
   let inside = false, settled = false, lastTongueZ = 0;
   return {
-    id: 'meadow', group, show: [road.u(-1500), road.u(-1815)], occluders: [castle.proxy], subjects,
+    id: 'meadow', group, show: [road.u(-1500), road.u(-1815)], occluders: [castle.proxy], subjects, chains,
     water: 0,
     floor: (x, z) => {
       const R = CASTLE_ROOM;
@@ -406,7 +450,7 @@ export function buildMeadow(ctx: SetContext): BuiltSet {
       }
     },
     update(dt, t, ride) {
-      const zr = ride.position.z;
+      const zr = riderZ = ride.position.z;
       const fog = fogOf();
       const out = zr > HIDE_Z;
       inside = zr < -1762;
@@ -434,7 +478,9 @@ export function buildMeadow(ctx: SetContext): BuiltSet {
         mountains.update(fog, camera.position);
         hut.update(dt, t);
         petals.update(dt, t, camera.position);
+        blow(dt);
         smoke.update(dt, fog);
+        petalWind.update(dt, fog);
         ripples.update(dt, fog);
         // ---- Turnip Head ----
         const tz = thZ(zr);

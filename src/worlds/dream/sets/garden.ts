@@ -3,7 +3,7 @@ import { Subject } from '../../../game/Subject';
 import { Drift, Puffs } from '../../../engine/Particles';
 import { Rng, TAU, clamp, easeInOutSine, lerp, smoothstep } from '../../../engine/math';
 import { envelope } from '../../../engine/Rig';
-import { SETS } from '../layout';
+import { SETS, inTime } from '../layout';
 import { FILMS, cue, forwardOf, type BuiltSet, type SetContext } from '../common';
 import { BED, HOUSE } from '../garden/layout';
 import { buildPlace } from '../garden/place';
@@ -13,6 +13,7 @@ import { dancePose, flyPose, gatherPose, getCast, playPose, poseKid, type Totoro
 import { buildSootSwarm, makeSootSprite } from '../garden/soot';
 import { NoteStream, buildSprouts } from '../garden/fx';
 import { momentCue } from '../secrets';
+import type { Chain } from '../../../game/Chains';
 
 /*
  * Totoro's garden at midnight (My Neighbor Totoro), z 60 to -230. In ride order:
@@ -178,14 +179,14 @@ export function buildGarden(ctx: SetContext): BuiltSet {
   let troupeYaw = 0;
 
   // ---------- reactions ----------
-  let waveT = -1, duetT = -1, hopNext = 0;
+  let waveT = -1, cheerT = -1, duetT = -1, hopNext = 0;
   const pose: TotoroPose = {}, poseC: TotoroPose = {}, poseB: TotoroPose = {};
 
   // ---------- subjects ----------
   const camPos = new THREE.Vector3();
   const totoroS = new Subject({
     id: 'totoro', name: 'Totoro', from: FILMS.totoro, group: totoro.group, radius: 3.2, base: 1500, rarity: 'legendary',
-    hint: 'Dancing at the seed bed at midnight with the girls, then flying up round the tree on his spinning top, and playing the ocarina on the very top. Throw an acorn and he jumps; play your ocarina and he roars, or joins in on the treetop.',
+    hint: 'Dancing at the seed bed at midnight with the girls, then flying up round the tree on his spinning top, and playing the ocarina on the very top. Throw an acorn and he jumps, and shakes everyone round him off their feet; play your ocarina and he roars, or joins in on the treetop.',
     poses: {
       dance: { label: 'The seed dance', mult: 1.8 }, flying: { label: 'Flying on the spinning top', mult: 1.7 }, jump: { label: 'Jumping for joy', mult: 1.6 },
       roar: { label: 'The big roar', mult: 2.0 }, duet: { label: 'A duet on the treetop', mult: 2.0 },
@@ -212,8 +213,8 @@ export function buildGarden(ctx: SetContext): BuiltSet {
   const girlsAnchor = new THREE.Object3D(); troupe.add(girlsAnchor);
   const girlsS = new Subject({
     id: 'satsuki', name: 'Satsuki & Mei', from: FILMS.totoro, group: girlsAnchor, radius: 1.8, base: 780, rarity: 'rare',
-    hint: 'In their nightclothes, dancing with Totoro at the seed bed, riding on his tummy, and playing ocarinas on the treetop. Play your ocarina and they wave.',
-    poses: { dance: { label: 'The seed dance', mult: 1.6 }, wave: { label: 'Waving', mult: 1.6 }, flying: { label: 'Flying with Totoro', mult: 1.8 } },
+    hint: 'In their nightclothes, dancing with Totoro at the seed bed, riding on his tummy, and playing ocarinas on the treetop. Play your ocarina and they wave; make Chu hop during the dance and they jump up and down.',
+    poses: { dance: { label: 'The seed dance', mult: 1.6 }, wave: { label: 'Waving', mult: 1.6 }, cheer: { label: 'Jumping up and down', mult: 1.7 }, flying: { label: 'Flying with Totoro', mult: 1.8 } },
     onCall: () => { waveT = 0; girlsS.setPose('wave', 2.2); return true; }, maxDistance: 120,
   });
   const treeAnchor = new THREE.Object3D(); treeAnchor.position.set(8, 36, -70); own.add(treeAnchor);
@@ -226,8 +227,8 @@ export function buildGarden(ctx: SetContext): BuiltSet {
   });
   const sootS = new Subject({
     id: 'soot', name: 'Soot sprites', from: FILMS.totoro, group: soot.anchor, radius: 6, base: 560, crowd: true,
-    hint: "Leaving the old house at midnight, drifting away towards the moon. Play the ocarina and they whirl; an acorn scatters them.",
-    poses: { swirl: { label: 'Whirling', mult: 1.6 }, scatter: { label: 'Scattering', mult: 1.5 } },
+    hint: "Leaving the old house at midnight, drifting away towards the moon. Play the ocarina and they whirl; an acorn scatters them, and if Totoro is dancing they run to him.",
+    poses: { swirl: { label: 'Whirling', mult: 1.6 }, scatter: { label: 'Scattering', mult: 1.5 }, run: { label: 'Running to Totoro', mult: 1.8 } },
     onCall: () => { soot.swirl(); sootS.setPose('swirl', 3); return true; },
     onItem: (p) => { soot.scatter(p); sootS.setPose('scatter', 2.5); return true; }, reactRange: 18, maxDistance: 140,
   });
@@ -235,6 +236,34 @@ export function buildGarden(ctx: SetContext): BuiltSet {
   // the home scene switches all of these off while it runs (the characters are shared with it)
   cast.subjects.garden = subjects;
   treeS.active = false;
+
+  // ---------- chain reaction: the soot sprites run to Totoro, he jumps, and his landing sets off the rest ----------
+  const chains: Chain[] = [{
+    id: 'seed-dance', name: 'Soot in the seed dance', from: FILMS.totoro,
+    hint: 'Throw an acorn at the soot sprites coming out of the old house while Totoro is still dancing by the seed bed.',
+    links: [
+      {
+        from: sootS, to: totoroS,
+        lead: () => {
+          // they must get there before he stops dancing to gather up the girls (z -14)
+          if (inTime(lastZ, 3.4, -14) === null) return null;
+          const T = soot.runTo(DANCE.totoro, (x, z) => place.height(x, z));
+          if (T !== null) sootS.setPose('run', T + 2);
+          return T;
+        },
+        react: () => totoroS.cause('item'),
+      },
+      // he comes down about a second after he jumps
+      { from: totoroS, to: chuS, lead: () => 0.95, react: () => { soot.bounce(); return chuS.cause('item'); } },
+      {
+        from: chuS, to: girlsS, lead: () => 0.7,
+        react: () => {
+          if (lastZ > -14) { cheerT = 0; girlsS.setPose('cheer', 2.4); } else { waveT = 0; girlsS.setPose('wave', 2.2); }
+          return true;
+        },
+      },
+    ],
+  }];
 
   // bursts of dust and leaves at moments along the ride
   const BURSTS: Array<{ z: number; p: THREE.Vector3; n: number; leaves?: boolean; spread: number; up: number; size: number }> = [
@@ -476,6 +505,8 @@ export function buildGarden(ctx: SetContext): BuiltSet {
       // the girls: dance, ride on his belly, sit on the bough
       const girls: Array<[typeof satsuki, THREE.Vector3, THREE.Vector3, number, number]> = [[satsuki, DANCE.satsuki, CONCERT.satsuki, -0.3, 0], [mei, DANCE.mei, CONCERT.mei, 0.35, 1]];
       if (waveT >= 0) { waveT += dt; if (waveT > 2.4) waveT = -1; }
+      if (cheerT >= 0) { cheerT += dt; if (cheerT > 2.6) cheerT = -1; }
+      const cheer = cheerT >= 0 ? envelope(cheerT, 0, 0.2, 2.1, 2.6) * dancing : 0;
       const wave = waveT >= 0 ? envelope(waveT, 0, 0.3, 1.9, 2.4) : 0;
       const gW = new THREE.Vector3();
       for (const [k, dance, concert, turn, i] of girls) {
@@ -490,7 +521,7 @@ export function buildGarden(ctx: SetContext): BuiltSet {
         const kb = beatAt(0.05 + 0.06 * i);
         const lift = poseKid(k, {
           crouch: kb.c * dancing, reach: kb.r * dancing + (z > -20.5 ? 0.6 * Math.sin(Math.PI * gather) : 0), ride, sit: seated, play: seated * (1 - wave),
-          wave: Math.max(wave, flyWave),
+          wave: Math.max(wave, flyWave), cheer,
           // swaying to the tune on the bough, Mei a little behind her sister
           sway: seated * Math.sin(t * 1.6 - 0.6 - i * 0.7) * 0.09,
         }, t, i * 1.7);
@@ -521,7 +552,7 @@ export function buildGarden(ctx: SetContext): BuiltSet {
     // drawn from the start until the cloud dive has cleared (its scenery is hidden at z -252, under the wash)
     show: [U(SETS.garden.z0 + 60), U(DIVE.d - 3)],
     occluders: [place.terrain, place.proxies, tree.proxies],
-    subjects, water: -Infinity,
+    subjects, chains, water: -Infinity,
     floor: (x, z) => {
       // on the tree: the great limb under the path, the top of the crown, or the sea of cloud
       if (lastZ < LIMB.z0 && lastZ > HIDE_Z) {

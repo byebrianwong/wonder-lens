@@ -100,6 +100,17 @@ export function speedAtZ(z: number) {
 }
 
 /**
+ * For a chain reaction's links (see game/Chains.ts): `seconds`, or null if the ride will have passed `end` by then,
+ * where the one it leads to goes out of play.
+ */
+export function inTime(z: number, seconds: number, end: number): number | null {
+  let at = z;
+  for (let t = 0; t < seconds; t += 0.25) at -= 14 * speedAtZ(at) * Math.min(0.25, seconds - t);
+  // (with a little to spare: the ride does not keep exactly to its pace)
+  return at > end + 4 ? seconds : null;
+}
+
+/**
  * What the rider sits on, by z. The world places the camera for each kind:
  *  foot    standing in the garden, before the Catbus arrives
  *  catbus  on the Catbus's back, just behind its head

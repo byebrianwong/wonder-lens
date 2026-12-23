@@ -51,6 +51,13 @@ Throws go where the reticle points: at a character that reacts to them (up to 80
 or water under the reticle. The throw and call buttons light up when the character in the viewfinder would react, and
 the reticle turns gold and names the moment while a special moment is on.
 
+In the Ghibli world, characters also set each other off. An acorn among the soot sprites sends them running to Totoro,
+who jumps, which bounces Chu, which sets the girls cheering. There are 11 of these chain reactions. A counter over the
+reticle shows how long the chain is and how far it could still go, and a sparkle marks who is next. A photo with any of
+its characters in it earns a bonus that grows with the chain: 300 points for 2 links, 700 for 3, 1,200 for 4. Each
+chain counts once per ride, at its best. The ocarina does not start chains. The album lists the ones you found and
+gives hints for the rest.
+
 Relax ride: no HUD, unlimited film, and after a few seconds without input the camera drifts on its own towards
 whatever is worth looking at.
 

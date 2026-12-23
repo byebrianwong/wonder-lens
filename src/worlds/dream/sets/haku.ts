@@ -3,6 +3,7 @@ import { clamp, smoothstep } from '../../../engine/math';
 import type { Sky } from '../../../engine/Sky';
 import { Subject } from '../../../game/Subject';
 import { makeNoFace, makePonyoSchool } from '../../ghibli/spirits';
+import type { Chain } from '../../../game/Chains';
 import { FILMS, type BuiltSet, type SetContext } from '../common';
 import { PONYO, SEA_Y } from '../haku/places';
 import { buildHakuRider } from '../haku/rider';
@@ -49,7 +50,7 @@ export function buildHaku(ctx: SetContext): BuiltSet {
   const leap = () => { ponyo.leap(); ponyoSubject.setPose('leap', 1.6); return true; };
   const ponyoSubject = new Subject({
     id: 'ponyo', name: 'Ponyo & her sisters', from: FILMS.ponyo, group: ponyoRoot, radius: 7, base: 820, rarity: 'rare',
-    hint: "Little fish-girls racing along the moon's path on the water just after you leave the bathhouse. Drop an acorn in the sea near them and they leap.",
+    hint: "Little fish-girls racing along the moon's path on the water just after you leave the bathhouse. Drop an acorn in the sea near them and they leap, and the sea train sees them.",
     poses: { leap: { label: 'Leaping in the moonlight', mult: 1.6 } }, centerOffset: new THREE.Vector3(0, 0.6, 0),
     onItem: leap, onCall: leap, reactRange: 22, maxDistance: 120, crowd: true,
     // just before their first leap of their own accord
@@ -79,6 +80,16 @@ export function buildHaku(ctx: SetContext): BuiltSet {
   });
   noFaceS.active = false;
 
+  // chain reaction: the leap is seen from the train, whose lights are seen by Haku
+  const chains: Chain[] = [{
+    id: 'night-sea', name: 'Lights on the night sea', from: FILMS.ponyo,
+    hint: 'From Haku\'s back, drop an acorn in the sea by Ponyo and her sisters once the sea train is in sight.',
+    links: [
+      { from: ponyoSubject, to: line.subject, lead: () => 1.8, react: () => line.subject.cause('call') },
+      { from: line.subject, to: noFaceS, lead: () => 1.2, react: () => noFaceS.cause('call') },
+      { from: line.subject, to: rider.subject, lead: () => 2.0, react: () => rider.subject.cause('call') },
+    ],
+  }];
 
   // the sky and the fog belong to the world; the sea and the clouds read their colours every frame
   let sky: Sky['uniforms'] | null = null;
@@ -94,7 +105,7 @@ export function buildHaku(ctx: SetContext): BuiltSet {
   return {
     id: 'haku', group, show: [road.u(-2040), road.u(-2430)],
     occluders: sea.occluders,
-    subjects: [rider.subject, line.subject, ponyoSubject, noFaceS],
+    subjects: [rider.subject, line.subject, ponyoSubject, noFaceS], chains,
     floor: (x, z) => sea.grid.sample(x, z),
     water: SEA_Y,
     update(dt, t, ride) {

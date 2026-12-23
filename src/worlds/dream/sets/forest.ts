@@ -7,7 +7,8 @@ import { addGroundDetail, paintedDetailTexture } from '../../../engine/Ground';
 import { Drift } from '../../../engine/Particles';
 import { Heading } from '../../../engine/Rig';
 import { Rng, TAU, clamp, fbm, lerp, noise2, smoothstep } from '../../../engine/math';
-import { SETS } from '../layout';
+import { SETS, inTime } from '../layout';
+import type { Chain } from '../../../game/Chains';
 import { FILMS, optimize, showRange, subCurve, type BuiltSet, type LightSpot, type SetContext } from '../common';
 import {
   barkMaterial, woodMaterial, cedarTrunk, logAlong, rootAlong, branchGeometry, cedarCrownBlobs, heroCrown, cedarStand, instancedStretches,
@@ -714,7 +715,7 @@ export function buildForest(ctx: SetContext): BuiltSet {
   group.add(kodMarker);
   const kodS = new Subject({
     id: 'kodama', name: 'Kodama', from: FILMS.mononoke, group: kodMarker, radius: 4.5, base: 700, rarity: 'rare', crowd: true,
-    hint: 'Hundreds of little tree spirits all through the wood: on the roots, on the fallen cedar, on shelves of fungus up the trunks. Play the ocarina and their heads rattle in a wave; an acorn makes the ones nearby turn and rattle.',
+    hint: 'Hundreds of little tree spirits all through the wood: on the roots, on the fallen cedar, on shelves of fungus up the trunks. Play the ocarina and their heads rattle in a wave; an acorn makes the ones nearby turn and rattle, and beside the spirit pool the rattling runs all the way to the tallest cedar.',
     poses: { rattle: { label: 'Rattling heads', mult: 1.6 } }, centerOffset: V(0, 0.8, 0), maxDistance: 90, reactRange: 16,
     // the ocarina also brings one of them along on the Catbus's head (a secret: see riders.ts)
     onCall: () => { kodS.setPose('rattle', 3); kodamaRider.found(); return true; },
@@ -762,6 +763,24 @@ export function buildForest(ctx: SetContext): BuiltSet {
   });
   const kodamaRider = buildKodamaRider(ctx);
   const subjects = [kodS, walkerS, deerS, cedarS, kodamaRider.subject];
+
+  // chain reaction: the rattling runs over the water to the cedar, and wakes whichever spirit is there
+  const chains: Chain[] = [{
+    id: 'kodama-wave', name: 'The wood wakes up', from: FILMS.mononoke,
+    hint: 'Beside the spirit pool, throw an acorn among the Kodama. The Night-Walker and the Forest Spirit are only both there for a moment at first light.',
+    links: [
+      {
+        from: kodS, to: cedarS, react: () => cedarS.cause('call'),
+        lead: () => {
+          const d = Math.hypot(kodMarker.position.x - GREAT.x, kodMarker.position.z - GREAT.z), T = clamp(d / 45, 0.9, 2.2);
+          crowd.wave(kodMarker.position, nowT, Math.max(1, d / T));
+          return inTime(lastZ, T, -912);
+        },
+      },
+      { from: cedarS, to: walkerS, lead: () => inTime(lastZ, 1.4, -860), react: () => walkerS.cause('call') },
+      { from: cedarS, to: deerS, lead: () => inTime(lastZ, 2.4, -910), react: () => deerS.cause('item') },
+    ],
+  }];
   for (const s of subjects) s.active = false;
 
   // =========================================================================================
@@ -793,7 +812,7 @@ export function buildForest(ctx: SetContext): BuiltSet {
   };
 
   return {
-    id: 'forest', group, show: showRange(road, F, 450, 6), occluders: [occl], subjects,
+    id: 'forest', group, show: showRange(road, F, 450, 6), occluders: [occl], subjects, chains,
     water: 0,
     floor: floorAt,
     bump: (z) => {

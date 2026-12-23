@@ -75,6 +75,14 @@ export const MomentCue = hud((h) => {
   h.setCues([{ id: 'totoro', x: innerWidth * 0.44, y: innerHeight * 0.42, edge: false }, { id: 'laputa', x: innerWidth * 0.025, y: innerHeight * 0.22, edge: true }]);
   h.root.querySelectorAll('.cue').forEach((c) => c.classList.add('show'));
 });
+/** A chain reaction two links long, with two more to come: its count over the reticle, and a sparkle at whoever is next. */
+export const ChainReaction = hud((h) => {
+  h.centerMessage('Totoro · Jumping for joy');
+  h.tagSubject(subjects.totoro, 'Jumping for joy');
+  h.setChain({ name: 'Soot in the seed dance', links: 2, of: 4, left: 1 });
+  h.setCues([{ id: 'satsuki', x: innerWidth * 0.58, y: innerHeight * 0.52, edge: false }]);
+  h.root.querySelectorAll('.cue').forEach((c) => c.classList.add('show'));
+});
 export const RelaxRide = hud((h) => { h.setMinimal(true); h.setFilm(Infinity, 24); h.caption("On Haku's back"); });
 export const Touch: Story = {
   ...hud((h) => h.tagSubject(subjects.kiki), { touch: true }),

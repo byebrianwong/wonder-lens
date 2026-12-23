@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { RideState } from '../../game/types';
 import type { Subject } from '../../game/Subject';
+import type { Chain } from '../../game/Chains';
 import type { Rng } from '../../engine/math';
 import type { LightPool } from '../amelie/lens';
 import type { Road, SetId } from './layout';
@@ -68,6 +69,8 @@ export interface BuiltSet {
   /** large meshes (or invisible box proxies) that can hide a subject from the camera */
   occluders: THREE.Object3D[];
   subjects: Subject[];
+  /** how its characters set each other off (see game/Chains.ts) */
+  chains?: Chain[];
   /** height of the solid ground under a point, for thrown items, inside this set */
   floor(x: number, z: number): number;
   /** height of the water surface in this set, or -Infinity where there is none */

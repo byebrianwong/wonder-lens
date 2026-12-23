@@ -5,6 +5,7 @@ import { fluffyTree } from '../../../engine/Foliage';
 import { Rng, TAU, clamp, lerp, smoothstep } from '../../../engine/math';
 import { easeOutBack, envelope } from '../../../engine/Rig';
 import { SETS } from '../layout';
+import type { Chain } from '../../../game/Chains';
 import { FILMS, forwardOf, type BuiltSet, type SetContext } from '../common';
 import { BED, HOME_OZ, PADDIES_BACK, PADDIES_FRONT_LEFT, laneX } from '../garden/layout';
 import { buildPlace } from '../garden/place';
@@ -152,7 +153,7 @@ export function buildHome(ctx: SetContext): BuiltSet {
   const sproutAnchor = new THREE.Object3D(); sproutAnchor.position.copy(bed).add(new THREE.Vector3(0, 0.8, 0)); group.add(sproutAnchor);
   const sproutS = new Subject({
     id: 'sprouts', name: 'The sprouts', from: FILMS.totoro, group: sproutAnchor, radius: 2.4, base: 450,
-    hint: 'The acorns the girls planted came up in the night after all. Throw an acorn near the bed and another sprout pops up where it lands.',
+    hint: 'The acorns the girls planted came up in the night after all. Throw an acorn near the bed and another sprout pops up where it lands, and the girls will want everyone to know.',
     poses: { sprouting: { label: 'Sprouting', mult: 1.5 } },
     onItem: (p) => {
       const s = sproutAt[BASE + nextExtra];
@@ -184,6 +185,16 @@ export function buildHome(ctx: SetContext): BuiltSet {
     onCall: () => { howl.hop(); castleS!.setPose('hop', 1.8); return true; },
   }) : null;
   if (castleS) castleS.active = false;
+  // ---------- chain reaction: a new sprout, the girls, Totoro, and the castle if it has come ----------
+  const chains: Chain[] = [{
+    id: 'good-morning', name: 'Good morning, everyone', from: FILMS.totoro,
+    hint: 'Back home at sunrise, throw an acorn by the seed bed.',
+    links: [
+      { from: sproutS, to: girlsS, lead: () => 1.0, react: () => girlsS.cause('call') },
+      { from: girlsS, to: totoroS, lead: () => 1.6, react: () => totoroS.cause('call') },
+      ...(castleS ? [{ from: totoroS, to: castleS, lead: () => 1.8, react: () => castleS.cause('call') }] : []),
+    ],
+  }];
   const walkP = new THREE.Vector3(), walkT = new THREE.Vector3();
   const walkCastle = (dt: number, t: number, z: number) => {
     if (!howl || !castleS) return;
@@ -225,7 +236,7 @@ export function buildHome(ctx: SetContext): BuiltSet {
     // drawn from inside the white cloud cover (full from z -2392) to the end
     show: [U(SHOW_Z0), 1],
     occluders: [place.terrain, place.proxies],
-    subjects: [girlsS, totoroS, sproutS, ...(castleS ? [castleS] : [])], water: -Infinity,
+    subjects: [girlsS, totoroS, sproutS, ...(castleS ? [castleS] : [])], chains, water: -Infinity,
     floor: (x, z) => place.height(x, z),
     onItemLand(p) { puffs.burst(p, 5, 0xeaf4d8, 1.4, 1, 0.7); },
     update(dt, t, ride) {
