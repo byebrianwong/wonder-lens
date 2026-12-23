@@ -13,7 +13,8 @@ Worlds:
 - **Montmartre by Moped** (Amélie): a dream of Amélie's Paris that drifts from one film scene into the next: into a giant green grocer, through the Café des 2 Moulins and up a tablecloth to a crème brûlée, out of her bedroom window over the rooftops at sunset, down the Sacré-Cœur steps, along the canal at night and through a giant photo booth into sunrise.
 
 Everything is drawn and synthesised in the browser: geometry from primitives, textures from canvas, music and
-sound from the Web Audio API. There are no external assets. A fan-made tribute, not affiliated with any studio.
+sound from the Web Audio API. There are no external assets: the home screen's pictures (`src/worlds/covers/`) are
+frames of the game itself. A fan-made tribute, not affiliated with any studio.
 
 ## Run it
 
@@ -36,7 +37,7 @@ serverless functions in `api/`, so the full site runs on Vercel (see below).
 | Call | Q / middle click | Tap the call button |
 | Faster / slower | Shift / Ctrl | |
 | Hide HUD (relax) | H | |
-| Pause | Esc | |
+| Pause / resume | Esc or P, or the Pause button when the mouse is not locked | Pause button, top right |
 | Mute | M | |
 
 Sound starts muted when an agent or test tool drives the page (the Claude app's built-in browser, or any
@@ -52,14 +53,14 @@ or water under the reticle. The throw and call buttons light up when the charact
 the reticle turns gold and names the moment while a special moment is on.
 
 Relax ride: no HUD, unlimited film, and after a few seconds without input the camera drifts on its own towards
-whatever is worth looking at.
+whatever is worth looking at. The Pause button stays in the corner, dimmed.
 
 ## Leaderboard and shared photos
 
 After a Snap ride, players can save their score with a name and share up to 3 photos. There are no accounts: the
 browser keeps a random player id in localStorage, so a player keeps their line on the board on the same browser.
 Each world has one board covering the last 30 days. A player's line shows their best run from those 30 days.
-The menu's Leaderboards button shows each world's board and the 12 best shared photos.
+The home screen's Leaderboards link shows each world's board and the 12 best shared photos.
 
 Safety checks, all on the server (`server/moderate.ts`):
 

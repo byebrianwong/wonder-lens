@@ -73,7 +73,7 @@ const cache = new Map<string, PhotoRequest[]>();
 
 /**
  * The requests for a world's next ride. They stay the same until dropRequests is called (at the end of a
- * ride), so the start screen, the HUD and the album show the same three.
+ * ride), so the loading card, the HUD and the album show the same three.
  */
 export function currentRequests(book: PhotoBookData): PhotoRequest[] {
   let list = cache.get(book.world);
