@@ -8,6 +8,7 @@ import { applyLighting, emptyLightingState } from '../game/lighting';
 import { WORLDS } from '../worlds';
 import { captionIndexAtZ, makeCurve } from '../worlds/anderson/layout';
 import { loadModels } from '../engine/Models';
+import { setDetail } from '../engine/Detail';
 
 /*
  * Dev-only snapshot page: open /shot.html while the dev server runs. It builds a world, parks the ride at one
@@ -18,6 +19,7 @@ import { loadModels } from '../engine/Models';
  *  yaw, pitch (degrees, relative to the rider's view), settle (s), fov
  *  cam=x,y,z&look=x,y,z (free camera instead of the rider's seat)
  *  focus=<caption index> (build only the scenes near that story beat), low=1 (the low-detail build)
+ *  detail=<k> (scales the distances at which models and trees swap to simpler versions; 100 = never)
  *  W, H (pixels); act=<fn name on window> optional
  * `window.__again('z=..&yaw=..')` takes another picture of the same built world.
  */
@@ -29,6 +31,7 @@ const renderer = new Renderer(canvas, { size: { width: W, height: H }, pixelRati
 const def = WORLDS.find((w) => w.id === (q.get('w') ?? 'anderson'))!;
 const rig = new CameraRig(+(q.get('fov') ?? def.fov), renderer.aspect);
 const audio = new AudioEngine();
+setDetail(+(q.get('detail') ?? (q.get('low') === '1' ? 0.6 : 1)));
 await loadModels(def.models ?? []);
 const t0 = performance.now();
 let focusCaption = q.has('beat') ? +q.get('beat')! : undefined;

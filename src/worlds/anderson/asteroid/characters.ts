@@ -407,19 +407,6 @@ export function makeRoadrunner(seed = 31): Roadrunner {
 // PEOPLE
 // =========================================================================================================
 
-/**
- * Merge every mesh under `root` by material, except the sub-trees in `keep` (joints that still move), which
- * are lifted out first and put back afterwards. A figure that only nods and waves costs a handful of draw
- * calls instead of thirty.
- */
-export function freeze(root: THREE.Object3D, keep: THREE.Object3D[]) {
-  const saved = keep.map((o) => { const p = o.parent!; p.remove(o); return { o, p }; });
-  root.updateMatrixWorld(true);
-  mergeStatic(root);
-  for (const { o, p } of saved) p.add(o);
-  return root;
-}
-
 const pm = new Map<string, THREE.Material>();
 const pmat = (k: string, make: () => THREE.Material) => { let m = pm.get(k); if (!m) { m = make(); pm.set(k, m); } return m; };
 

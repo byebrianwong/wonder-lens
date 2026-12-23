@@ -4,8 +4,8 @@ Builds the game's model files.
     python scripts/blender/build.py [kit ...]          needs `pip install bpy`
     blender -b -P scripts/blender/build.py -- [kit ...]  or with Blender itself
 
-Each kit (a file in kits/) becomes src/models/<kit>.kit, a gzipped .glb (`gunzip -c x.kit > x.glb` to open one). Add --blend to save kits as .blend files too, to look at them
-in Blender. See README.md.
+Each kit (a file in kits/) becomes src/models/<kit>.kit, a gzipped .glb (`gunzip -c x.kit > x.glb` to
+open one). Add --blend to save kits as .blend files too, to look at them in Blender. See README.md.
 """
 import argparse
 import gzip
