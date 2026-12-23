@@ -227,39 +227,37 @@ kbd { display: inline-block; font-family: var(--sans); font-size: 0.72em; paddin
 .hud.minimal.settled .pause-btn { opacity: 0.5; }
 
 /*
- * A phone on its side. The middle of the screen is the reticle, the message over it and the subject's name
+ * A touch screen on its side. The middle of the screen is the reticle, the message over it and the subject's name
  * under it, so the controls go where the thumbs are: shutter in the right corner with the tools above it,
  * zoom in the left corner. The photo card and the toasts take the rest of the left side, between the caption
  * and the reticle.
+ * This block places everything, for tablets and phones. The next one makes things smaller on a phone.
  * Everything here is scoped to .hud.touch, so it also wins over the portrait rules for narrow windows below
  * (a small phone on its side is under 720px wide).
  */
-@media (max-height: 520px) and (orientation: landscape) {
+@media (orientation: landscape) {
   .hud.touch {
     /* clear of the notch and the home bar */
     --edge-l: max(var(--pad), env(safe-area-inset-left, 0px));
     --edge-r: max(var(--pad), env(safe-area-inset-right, 0px));
-    --edge-b: max(14px, env(safe-area-inset-bottom, 0px));
+    --edge-b: max(var(--pad), env(safe-area-inset-bottom, 0px));
     --reticle: min(38vw, 46vh);
     --shutter: clamp(60px, 19vh, 74px);
     /* the card starts right of the zoom control and stops short of the reticle */
     --card-x: calc(var(--edge-l) + 70px);
-    --card-w: clamp(116px, calc(50vw - var(--reticle) / 2 - var(--card-x) - 14px), 190px);
+    --card-max: 250px;
+    --card-w: clamp(116px, calc(50vw - var(--reticle) / 2 - var(--card-x) - 14px), var(--card-max));
     --card-from: -160%;
   }
   .hud.touch .hud-top { left: var(--edge-l); right: var(--edge-r); }
-  .hud.touch .world-title { font-size: 0.85rem; }
-  .hud.touch .caption { margin-top: 2px; font-size: 1.1rem; line-height: 1.15; white-space: nowrap; }
-  .hud.touch .chain { top: 4px; }
-  .hud.touch .hud-requests { font-size: 0.7rem; }
-  .hud.touch .hud-request { max-width: 29vw; }
+  .hud.touch .hud-request { max-width: 32vw; }
 
   .hud.touch .reticle { width: var(--reticle); height: var(--reticle); }
   .hud.touch .subject-tag { top: calc(50% + var(--reticle) / 2 + 12px); width: max-content; max-width: calc(100vw - 2 * (var(--card-x) + var(--card-w)) - 12px); white-space: normal; text-wrap: balance; line-height: 1.2; }
-  .hud.touch .subject-tag .from { font-size: 0.62rem; letter-spacing: 0.1em; }
-  .hud.touch .subject-tag .moment { margin-top: 2px; font-size: 0.92rem; }
   /* grows upwards, and stays left of the requests */
-  .hud.touch .center-msg { top: auto; bottom: calc(50% + var(--reticle) / 2 + 5px); max-width: calc(44vw - 2 * var(--edge-r) - 62px); font-size: 0.95rem; line-height: 1.2; text-wrap: balance; }
+  .hud.touch .center-msg { top: auto; bottom: calc(50% + var(--reticle) / 2 + 5px); max-width: calc(36vw - 2 * var(--edge-r) - 56px); line-height: 1.2; text-wrap: balance; }
+  /* above a message of up to three lines, but never past the top of the screen */
+  .hud.touch .chain { bottom: min(calc(50% + var(--reticle) / 2 + 80px), calc(100% - 86px)); }
 
   .hud.touch .shutter { left: auto; right: var(--edge-r); bottom: var(--edge-b); transform: none; width: var(--shutter); height: var(--shutter); padding: 0; }
   .hud.touch .shutter i { width: 80%; height: 80%; }
@@ -275,7 +273,30 @@ kbd { display: inline-block; font-family: var(--sans); font-size: 0.72em; paddin
   .hud.touch .zoom-track { height: 88px; }
 
   .hud.touch .cards { left: var(--card-x); right: auto; bottom: var(--edge-b); }
-  .hud.touch .card { width: var(--card-w); padding: 6px 6px 8px; }
+  .hud.touch .card { width: var(--card-w); }
+  /* room for one card: a stack would cover the toasts and the caption */
+  .hud.touch .cards .card:not(:last-child) { display: none; }
+  .hud.touch .toasts { left: var(--edge-l); top: calc(var(--pad) + 64px); transform: none; align-items: flex-start; z-index: 1; width: max-content; max-width: calc(50vw - var(--reticle) / 2 - var(--edge-l) - 14px); }
+  /* display and background: the request toast also matches the loading card's .request rule, which would split it in two columns */
+  .hud.touch .toast { display: block; background: rgba(10,12,18,0.55); border-radius: 18px; line-height: 1.25; }
+}
+/* a phone on its side: the same places, with everything smaller */
+@media (max-height: 520px) and (orientation: landscape) {
+  .hud.touch {
+    --edge-b: max(14px, env(safe-area-inset-bottom, 0px));
+    --card-max: 190px;
+  }
+  .hud.touch .world-title { font-size: 0.85rem; }
+  .hud.touch .caption { margin-top: 2px; font-size: 1.1rem; line-height: 1.15; white-space: nowrap; }
+  .hud.touch .chain { top: 4px; bottom: auto; }
+  .hud.touch .hud-requests { font-size: 0.7rem; }
+  .hud.touch .hud-request { max-width: 29vw; }
+
+  .hud.touch .subject-tag .from { font-size: 0.62rem; letter-spacing: 0.1em; }
+  .hud.touch .subject-tag .moment { margin-top: 2px; font-size: 0.92rem; }
+  .hud.touch .center-msg { max-width: calc(44vw - 2 * var(--edge-r) - 62px); font-size: 0.95rem; }
+
+  .hud.touch .card { padding: 6px 6px 8px; }
   .hud.touch .card-body { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; padding-top: 5px; }
   .hud.touch .card-title { flex: 0 0 100%; font-size: 0.95rem; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .hud.touch .card-sub { display: none; }
@@ -283,10 +304,8 @@ kbd { display: inline-block; font-family: var(--sans); font-size: 0.72em; paddin
   .hud.touch .card-score { margin: 0; font-size: 1rem; }
   .hud.touch .card-bonus { flex: 0 0 100%; margin-top: 4px; }
   .hud.touch .card-bonus span { padding: 1px 6px; font-size: 0.62rem; }
-  .hud.touch .cards .card:not(:last-child) { display: none; }
-  .hud.touch .toasts { left: var(--edge-l); top: calc(var(--pad) + 44px); transform: none; align-items: flex-start; gap: 5px; z-index: 1; width: max-content; max-width: calc(50vw - var(--reticle) / 2 - var(--edge-l) - 14px); }
-  /* display and background: the request toast also matches the loading card's .request rule, which would split it in two columns */
-  .hud.touch .toast { display: block; background: rgba(10,12,18,0.55); padding: 5px 11px; border-radius: 14px; font-size: 0.74rem; line-height: 1.25; }
+  .hud.touch .toasts { top: calc(var(--pad) + 44px); gap: 5px; }
+  .hud.touch .toast { padding: 5px 11px; border-radius: 14px; font-size: 0.74rem; }
 }
 /* a small phone, or one with the browser's bars showing: no height for the tools above the shutter, so they go beside it */
 @media (max-height: 330px) and (orientation: landscape) {

@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/html-vite';
 import { DreamWorld } from '../worlds/dream/DreamWorld';
 import { legendRoll, photo, sceneryPhoto, subjects } from '../stories/fixtures';
-import { LANDSCAPE, screen, showAll, VIEWPORTS } from '../stories/screen';
+import { LANDSCAPE, screen, showAll, TABLET, VIEWPORTS } from '../stories/screen';
 import { requests } from '../stories/bookFixtures';
 import { Hud } from './Hud';
 
@@ -89,7 +89,7 @@ export const Touch: Story = {
   parameters: { chromatic: { modes: { phone: VIEWPORTS.phone } } },
 };
 /** Chromatic adds a story's modes to the file's, so the desktop and portrait ones have to be switched off. */
-const landscapeOnly = { chromatic: { modes: { ...LANDSCAPE, desktop: { disable: true }, phone: { disable: true } } } };
+const only = (modes: object) => ({ chromatic: { modes: { ...modes, desktop: { disable: true }, phone: { disable: true } } } });
 /** A phone on its side: shutter and tools under the right thumb, zoom under the left, and the middle clear. */
 export const TouchLandscape: Story = {
   ...hud((h) => {
@@ -100,7 +100,7 @@ export const TouchLandscape: Story = {
     h.tagSubject(subjects.totoro, 'The big roar');
     h.setToolHints(true, true);
   }, { touch: true }),
-  parameters: landscapeOnly,
+  parameters: only(LANDSCAPE),
 };
 /** The same phone just after a shot, with everything that can be on screen at once. */
 export const TouchLandscapePhoto: Story = {
@@ -116,5 +116,9 @@ export const TouchLandscapePhoto: Story = {
     h.toast('<b>New in your photo book:</b> Totoro', 'discover');
     h.toast('<b>Request done:</b> Haku · a first photo', 'request');
   }, { touch: true }),
-  parameters: landscapeOnly,
+  parameters: only(LANDSCAPE),
 };
+/** A tablet on its side: the controls in the same corners as on a phone, at full size. */
+export const TouchTablet: Story = { ...TouchLandscape, parameters: only(TABLET) };
+/** The same tablet just after a shot, with everything that can be on screen at once. */
+export const TouchTabletPhoto: Story = { ...TouchLandscapePhoto, parameters: only(TABLET) };
