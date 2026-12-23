@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/html-vite';
 import { DreamWorld } from '../worlds/dream/DreamWorld';
 import { legendRoll, photo, sceneryPhoto, subjects } from '../stories/fixtures';
-import { screen, showAll, VIEWPORTS } from '../stories/screen';
+import { LANDSCAPE, screen, showAll, VIEWPORTS } from '../stories/screen';
 import { requests } from '../stories/bookFixtures';
 import { Hud } from './Hud';
 
@@ -87,4 +87,34 @@ export const RelaxRide = hud((h) => { h.setMinimal(true); h.setFilm(Infinity, 24
 export const Touch: Story = {
   ...hud((h) => h.tagSubject(subjects.kiki), { touch: true }),
   parameters: { chromatic: { modes: { phone: VIEWPORTS.phone } } },
+};
+/** Chromatic adds a story's modes to the file's, so the desktop and portrait ones have to be switched off. */
+const landscapeOnly = { chromatic: { modes: { ...LANDSCAPE, desktop: { disable: true }, phone: { disable: true } } } };
+/** A phone on its side: shutter and tools under the right thumb, zoom under the left, and the middle clear. */
+export const TouchLandscape: Story = {
+  ...hud((h) => {
+    h.setFilm(18, 24);
+    h.setZoom(0.4);
+    h.caption('The tree that grew in one night');
+    h.setRequests('Granny', requests);
+    h.tagSubject(subjects.totoro, 'The big roar');
+    h.setToolHints(true, true);
+  }, { touch: true }),
+  parameters: landscapeOnly,
+};
+/** The same phone just after a shot, with everything that can be on screen at once. */
+export const TouchLandscapePhoto: Story = {
+  ...hud((h) => {
+    h.setFilm(17, 24);
+    h.caption('The tree that grew in one night');
+    h.setRequests('Granny', requests);
+    h.tickRequest(1);
+    h.tagSubject(subjects.totoro, 'The big roar');
+    h.centerMessage('Totoro · The big roar, +2 more');
+    h.setChain({ name: 'Soot in the seed dance', links: 2, of: 4, left: 0.7 });
+    h.showPhoto(legendRoll()[0]);
+    h.toast('<b>New in your photo book:</b> Totoro', 'discover');
+    h.toast('<b>Request done:</b> Haku · a first photo', 'request');
+  }, { touch: true }),
+  parameters: landscapeOnly,
 };

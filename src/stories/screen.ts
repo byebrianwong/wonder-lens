@@ -6,6 +6,12 @@ export const VIEWPORTS = {
   phone: { viewport: { width: 390, height: 844 } },
 };
 
+/** A phone on its side: a large one, and a small one, which is also narrow enough for the portrait rules in style.css. */
+export const LANDSCAPE = {
+  landscape: { viewport: { width: 844, height: 390 } },
+  smallLandscape: { viewport: { width: 667, height: 375 } },
+};
+
 /**
  * A window-sized box that stands in for the game's #ui layer, so the overlay screens
  * (which are positioned to fill #ui) lay out the same way they do in the game.
