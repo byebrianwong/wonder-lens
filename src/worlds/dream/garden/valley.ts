@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildTerrain, type Placement } from '../../../engine/Builders';
-import { canopyGeometry, foliageMaterial, treeLayout } from '../../../engine/Foliage';
+import { canopyGeometry, leafField, foliageMaterial, treeLayout } from '../../../engine/Foliage';
 import { Rng, TAU, fbm, lerp, smoothstep } from '../../../engine/math';
 
 /*
@@ -110,16 +110,9 @@ export function buildValley(o: ValleyOpts) {
     const geo = canopyGeometry(treeLayout('broad', new Rng(7302), 1).blobs, new Rng(7303), { density: 0.55 });
     const { material, depth } = foliageMaterial();
     material.emissive.set(0x060e0c);
-    const im = new THREE.InstancedMesh(geo, material, pl.length);
-    im.customDepthMaterial = depth;
-    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), c = new THREE.Color();
-    const cols = [0x2c4a34, 0x35553a, 0x26402e];
-    pl.forEach((e, i) => {
-      im.setMatrixAt(i, m.compose(p.set(e.x, e.y, e.z), q.setFromAxisAngle(up, e.rot), s.setScalar(e.scale)));
-      im.setColorAt(i, c.set(cols[i % 3]));
-    });
-    im.computeBoundingSphere();
-    group.add(im);
+    const up = new THREE.Vector3(0, 1, 0), cols = [0x2c4a34, 0x35553a, 0x26402e];
+    const copies = pl.map((e) => new THREE.Matrix4().compose(new THREE.Vector3(e.x, e.y, e.z), new THREE.Quaternion().setFromAxisAngle(up, e.rot), new THREE.Vector3().setScalar(e.scale)));
+    group.add(leafField(geo, { material, depth }, copies, pl.map((_, i) => new THREE.Color(cols[i % 3]))));
   }
   return group;
 }

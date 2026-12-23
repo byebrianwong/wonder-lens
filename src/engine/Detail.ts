@@ -7,18 +7,28 @@ import * as THREE from 'three';
  * copies as three.js walks the scene for the frame. The instance buffers are only written when a copy changes version.
  */
 
-export interface Part { geometry: THREE.BufferGeometry; material: THREE.Material }
+export interface Part {
+  geometry: THREE.BufferGeometry;
+  material: THREE.Material;
+  /** what it draws its shadow with, where the usual one will not do */
+  depth?: THREE.Material;
+  /** overrides the field's */
+  castShadow?: boolean;
+}
 
 const eye = new THREE.Vector3(), forward = new THREE.Vector3();
 let ready = false;
 /** scales every switching distance; below 1 on slower machines */
 let reach = 1;
+/** The same for shaders: the eye, and in w the scale of the distances (0 until a camera has been given). */
+export const eyeUniform = { value: new THREE.Vector4() };
 
 /** Where the next frame is seen from. */
 export function viewFrom(camera: THREE.Camera) {
   camera.updateMatrixWorld();
   eye.setFromMatrixPosition(camera.matrixWorld);
   forward.set(0, 0, -1).transformDirection(camera.matrixWorld);
+  eyeUniform.value.set(eye.x, eye.y, eye.z, reach);
   ready = true;
 }
 export function setDetail(scale: number) { reach = scale; }
@@ -65,11 +75,12 @@ export class DetailField extends THREE.Group {
     });
     const bounds = sphere.getBoundingSphere(new THREE.Sphere());
     const tinted = !!tints?.some(Boolean);
-    this.layersOf = versions.map((parts, v) => parts.map(({ geometry, material }) => {
+    this.layersOf = versions.map((parts, v) => parts.map(({ geometry, material, depth, castShadow }) => {
       const im = new THREE.InstancedMesh(geometry, material, n);
       copies.forEach((m, i) => { im.setMatrixAt(i, m); if (tinted) im.setColorAt(i, tints![i] ?? WHITE); });
-      im.castShadow = o.castShadow ?? true; im.receiveShadow = o.receiveShadow ?? false;
+      im.castShadow = castShadow ?? o.castShadow ?? true; im.receiveShadow = o.receiveShadow ?? false;
       im.boundingSphere = bounds.clone(); // of every copy, whichever are drawn
+      if (depth) im.customDepthMaterial = depth;
       im.userData.keep = true;
       im.visible = v === 0; // until the first frame, all of them in full
       this.add(im);
