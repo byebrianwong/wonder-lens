@@ -289,7 +289,6 @@ export function buildGarden(road: Road, plan: Plan, bins: Bins, rng: Rng, lowDet
     }
     const mid = fr.group.localToWorld(new THREE.Vector3(1.4, 0, 0));
     mask.rect(mid.x, mid.z, 6.0, 4.0, yaw);
-    const proxy = boxProxy(fr.group); proxies.push(proxy);
   }
   const fallenPerches = fr.perches.map((p) => fr.group.localToWorld(p.clone()));
 

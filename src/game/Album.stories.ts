@@ -1,9 +1,10 @@
 import type { Meta, StoryObj } from '@storybook/html-vite';
 import { expect, userEvent } from 'storybook/test';
 import { DreamWorld } from '../worlds/dream/DreamWorld';
-import { explorerRoll, guide, legendRoll } from '../stories/fixtures';
+import { explorerRoll, guide, legendRoll, subjects } from '../stories/fixtures';
 import { screen, VIEWPORTS } from '../stories/screen';
 import { Album, summarize, type AlbumExtras } from './Album';
+import { chainBonus, type Chain } from './Chains';
 import { requests } from '../stories/bookFixtures';
 import { WORLDS } from '../worlds';
 import type { PhotoResult } from './Photo';
@@ -43,6 +44,23 @@ export const WithBookAndRequests = album(explorerRoll, {
     onBook: () => {},
     requester: WORLDS.find((w) => w.id === 'dream')!.requester,
     requests: requests.map((r, i) => ({ ...r, done: i < 2 })),
+  },
+});
+const chain = (id: string, name: string, from: string, hint: string, who: Array<keyof typeof subjects>): Chain =>
+  ({ id, name, from, hint, links: who.slice(1).map((w, i) => ({ from: subjects[who[i]], to: subjects[w], lead: () => 1, react: () => true })) });
+/** Chain reactions: one photographed, one only set off, one still to find. */
+export const WithChains = album(() => explorerRoll().map((p, i) => {
+  if (i) return p;
+  const c = { id: 'a', name: 'Trouble on the broom', links: 3, bonus: chainBonus(3) };
+  return { ...p, chain: c, total: p.total + c.bonus, bonuses: ['Chain ×3', ...p.bonuses] };
+}), {
+  extras: {
+    chains: [
+      chain('a', 'Trouble on the broom', "Kiki's Delivery Service", '', ['kiki', 'laputa', 'catbus', 'totoro']),
+      chain('b', 'Gold on the bridge', 'Spirited Away', '', ['noface', 'haku', 'totoro']),
+      chain('c', 'Soot in the seed dance', 'My Neighbor Totoro', 'Throw an acorn at the soot sprites coming out of the old house while Totoro is still dancing by the seed bed.', ['totoro', 'catbus']),
+    ],
+    chainsSeen: new Map([['a', 4], ['b', 2]]),
   },
 });
 export const PhotoOpened: Story = {

@@ -149,6 +149,12 @@ export class Subject {
     if (reacted) this.itemCd = ITEM_COOLDOWN;
     return reacted;
   }
+  /** Make it react as if an item had landed on it, or as if it had heard the call, however far away the player is. */
+  cause(by: 'item' | 'call', pos = this.center()): boolean {
+    if (!this.active) return false;
+    if (by === 'call') return !!this.spec.onCall?.(0);
+    return !!this.spec.onItem && this.reactToItem(pos, 0);
+  }
   tryCall(from: THREE.Vector3, range: number): boolean {
     if (!this.active || !this.spec.onCall) return false;
     const d = this.center(tmp).distanceTo(from);

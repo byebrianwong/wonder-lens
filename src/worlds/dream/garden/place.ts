@@ -10,7 +10,7 @@ import { Rng, TAU, fbm, lerp, smoothstep } from '../../../engine/math';
 import { buildFarmhouse } from '../../ghibli/farmhouse';
 import { woodGrain } from '../../ghibli/characterTextures';
 import { granite } from '../../ghibli/propTextures';
-import { boxProxy, optimize } from '../common';
+import { optimize } from '../common';
 import { BED, DANCE_FLOOR, HOUSE, LANE_HALF, LINE, NEAR, PADDIES_BACK, PADDIES_FRONT_LEFT, PADDIES_FRONT_RIGHT, PATCHES, PUMP, YARD, laneX, type PaddyBlock } from './layout';
 import { cornTexture, laundryTexture, riceTexture, shojiGlow, soilTexture, vineTexture, windowGlow } from './textures';
 import { paddyWater, type PaddyWater } from '../fields/paddyWater';
@@ -231,7 +231,22 @@ export function buildPlace(o: PlaceOpts): Place {
   }
   props.add(house);
   const proxies = new THREE.Group();
-  proxies.add(boxProxy(house));
+  {
+    // what hides things from the camera: the house with its sloping roof, and the annex. (One box round it all
+    // would also hide whatever drifts in the open air over the eaves.)
+    const mat = new THREE.MeshBasicMaterial();
+    const main = new THREE.ExtrudeGeometry(new THREE.Shape([[-6.4, -1], [6.4, -1], [6.4, 4], [0, 7.3], [-6.4, 4]].map(([x, y]) => new THREE.Vector2(x, y))), { depth: 16, bevelEnabled: false });
+    main.rotateY(Math.PI / 2).translate(-8, 0, 0);
+    const annex = new THREE.BoxGeometry(5, 7.6, 5).translate(8.8, 2.8, -0.6);
+    const tip = new THREE.ConeGeometry(3.6, 2, 4).rotateY(Math.PI / 4).translate(8.8, 7.4, -0.6);
+    for (const geo of [main, annex, tip]) {
+      const m = new THREE.Mesh(geo, mat);
+      m.position.copy(house.position); m.quaternion.copy(house.quaternion);
+      m.visible = false;
+      proxies.add(m);
+    }
+    proxies.updateMatrixWorld(true);
+  }
 
   // ---------- the yard: the pump, the washing line, stepping stones, a woodpile ----------
   const iron = charToon({ color: 0x2a3036, rim: 0.3 });

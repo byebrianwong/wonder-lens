@@ -162,7 +162,7 @@ export async function submit(kv: Kv, photos: PhotoStore, body: SubmitBody, ip: s
   if (typeof player !== 'string' || !PLAYER_ID.test(player)) return bad('Bad player id.');
   const lim = WORLD_LIMITS[world];
   if (!int(body.score, 1, lim.maxScore)) return bad('That score is not possible in this world.');
-  if (!int(body.found, 1, lim.subjects)) return bad('That count of subjects is not possible in this world.');
+  if (!int(body.found, 1, lim.subjects + (lim.secrets ?? 0))) return bad('That count of subjects is not possible in this world.');
   if (!RANKS.includes(body.rank)) return bad('Unknown rank.');
   const sent = Array.isArray(body.photos) ? body.photos : [];
   if (sent.length > MAX_PHOTOS) return bad(`Share at most ${MAX_PHOTOS} photos.`);

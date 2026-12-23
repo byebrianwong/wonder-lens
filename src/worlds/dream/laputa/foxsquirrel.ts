@@ -84,13 +84,36 @@ const turnTo = (a: number, b: number, dt: number) => a + Math.atan2(Math.sin(b -
 /** A stretch of wall top a foxsquirrel can run along (both ends on the top surface). */
 export interface Run { a: THREE.Vector3; b: THREE.Vector3; race?: boolean }
 
-type Mode = 'perch' | 'wall' | 'dash' | 'eat' | 'back';
+/** Something foxsquirrels can run up: the robot gardener. */
+export interface ClimbHost {
+  /**
+   * A spot on its body as a world matrix (rotation and position only): `around` it (0 front, + towards +x) at a
+   * height. y points out of the surface and z up it; `upright` (0..1) turns y towards straight up and z outwards.
+   */
+  cling(around: number, y: number, upright: number, out: THREE.Matrix4): THREE.Matrix4;
+  /** the top of its head, the same way, for one to stand on */
+  onHead(out: THREE.Matrix4): THREE.Matrix4;
+}
+
+/** Where each climber ends up on the robot: on its head, then over its front, the lowest last. */
+const SEATS: Array<{ around: number; y: number; upright: number; head?: boolean }> = [
+  { around: -0.35, y: 2.35, upright: 1, head: true }, { around: 0.5, y: 1.75, upright: 0.15 }, { around: -0.55, y: 1.3, upright: 0.1 },
+  { around: 0.95, y: 1.0, upright: 0.1 }, { around: -1.05, y: 1.9, upright: 0.3 }, { around: 0.12, y: 0.75, upright: 0 },
+];
+/** seconds for the leap from the ground, and for the climb after it */
+const LEAP = 0.3, CLIMB = 0.8;
+/** how fast they run to it */
+const CHASE = 17;
+
+type Mode = 'perch' | 'wall' | 'dash' | 'eat' | 'back' | 'climb';
 interface Sq {
   pos: THREE.Vector3; heading: number; phase: number; sit: number; sitT: number; mode: Mode;
   perch: THREE.Object3D | null; run: Run | null; t: number; target: number; wait: number; speed: number;
   goal: THREE.Vector3; timer: number; holds: boolean; ground: boolean;
   /** 0 standing .. 1 running, eased over a few frames so a start or a stop is never a jump */
   lift: number;
+  /** climbing: which of SEATS it is for, and seconds on the robot (negative while it runs there) */
+  seat: number; up: number;
 }
 
 export class Foxsquirrels {
@@ -105,6 +128,11 @@ export class Foxsquirrels {
   private rng: Rng;
   private alertT = 0;
   private acorn: THREE.Object3D | null = null;
+  private host: ClimbHost | null = null;
+  /** seconds until the climbers set off, how long they have all been up, and whether they are coming down */
+  private climbIn = 0;
+  private upFor = 0;
+  private leaving = false;
   private floor: (x: number, z: number) => number;
 
   constructor(perches: THREE.Object3D[], runs: Run[], perRun: number, floor: (x: number, z: number) => number, seed = 811) {
@@ -118,7 +146,7 @@ export class Foxsquirrels {
     this.hind = new THREE.InstancedMesh(legPair(0.034, 0.14, true), mat, n);
     for (const im of [this.body, this.tail, this.front, this.hind]) { im.castShadow = true; im.frustumCulled = false; this.group.add(im); }
     const r = this.rng;
-    const base = (): Sq => ({ pos: new THREE.Vector3(), heading: 0, phase: r.range(0, TAU), sit: 0, sitT: 0, mode: 'wall', perch: null, run: null, t: 0, target: 0, wait: r.range(0, 2), speed: r.range(3.2, 4.4), goal: new THREE.Vector3(), timer: 0, holds: false, lift: 0, ground: false });
+    const base = (): Sq => ({ pos: new THREE.Vector3(), heading: 0, phase: r.range(0, TAU), sit: 0, sitT: 0, mode: 'wall', perch: null, run: null, t: 0, target: 0, wait: r.range(0, 2), speed: r.range(3.2, 4.4), goal: new THREE.Vector3(), timer: 0, holds: false, lift: 0, ground: false, seat: -1, up: 0 });
     for (const p of perches) { const s = base(); s.mode = 'perch'; s.perch = p; this.list.push(s); }
     for (const run of runs) for (let k = 0; k < perRun; k++) {
       const s = base(); s.run = run; s.t = r.range(0.1, 0.9); s.target = s.t;
@@ -136,13 +164,90 @@ export class Foxsquirrels {
     let any = false;
     this.acorn = acorn;
     for (const s of this.list) {
-      if (s.mode === 'perch' || s.pos.distanceTo(spot) > range) continue;
+      if (s.mode === 'perch' || s.mode === 'climb' || s.pos.distanceTo(spot) > range) continue;
       s.mode = 'dash';
       s.goal.copy(spot).add(new THREE.Vector3(this.rng.range(-0.6, 0.6), 0, this.rng.range(-0.6, 0.6)));
       s.timer = 0; s.holds = false; s.speed = this.rng.range(5.5, 7);
       any = true;
     }
     return any;
+  }
+
+  /**
+   * After `wait` seconds the runners nearest `host` run to it, up its body and sit there, one on its head; they
+   * come down once the rider has gone by. Returns the seconds until most are up, or null if none is near.
+   */
+  climb(host: ClimbHost, wait: number, range = 46): number | null {
+    if (this.host) return null;
+    host.cling(0, 0.4, 0, this.m);
+    const at = this.v2.setFromMatrixPosition(this.m);
+    const near = this.list.filter((s) => s.mode !== 'perch').map((s) => ({ s, d: Math.hypot(s.pos.x - at.x, s.pos.z - at.z) }))
+      .filter((x) => x.d < range).sort((a, b) => a.d - b.d).slice(0, SEATS.length);
+    if (near.length < 2) return null;
+    this.host = host; this.climbIn = wait; this.upFor = 0; this.leaving = false;
+    near.forEach(({ s }, k) => { s.seat = k; });
+    // most of them: the time for the one two thirds of the way down the list
+    const most = near[Math.ceil(near.length * 0.66) - 1].d;
+    return wait + most / CHASE + LEAP + CLIMB;
+  }
+  /** How many of the climbers are up on the robot, 0..1. */
+  get covering() {
+    if (!this.host) return 0;
+    let n = 0, up = 0;
+    for (const s of this.list) if (s.seat >= 0) { n++; if (s.mode === 'climb' && s.up > LEAP) up += clamp((s.up - LEAP) / CLIMB, 0, 1); }
+    return n ? up / n : 0;
+  }
+
+  private v2 = new THREE.Vector3();
+  private v3 = new THREE.Vector3();
+  private q2 = new THREE.Quaternion();
+  private base = new THREE.Matrix4();
+  /** One climber's frame: run to the foot of the robot, leap onto it, scramble up to its seat; down again the same way. */
+  private climbStep(s: Sq, dt: number): THREE.Matrix4 {
+    const host = this.host!, seat = SEATS[s.seat];
+    const LOW = 0.45;
+    // the foot of its way up: on the ground in front of where it will leap to
+    host.cling(seat.around, LOW, 0, this.base);
+    const low = this.v2.setFromMatrixPosition(this.base);
+    const out = this.v3.setFromMatrixColumn(this.base, 1).setY(0).normalize();
+    const fx = low.x + out.x * 1.3, fz = low.z + out.z * 1.3;
+    if (s.up < 0) {
+      const dx = fx - s.pos.x, dz = fz - s.pos.z, d = Math.hypot(dx, dz), step = Math.min(d, CHASE * dt);
+      if (d > 0.05) { s.pos.x += (dx / d) * step; s.pos.z += (dz / d) * step; s.heading = turnTo(s.heading, Math.atan2(dx, dz), dt); }
+      s.pos.y = damp(s.pos.y, this.floor(s.pos.x, s.pos.z), 12, dt);
+      if (d < 0.3) s.up = 0;
+      s.lift = damp(s.lift, 1, 14, dt); s.phase += s.lift * dt * 18;
+      s.sit = damp(s.sit, 0, 8, dt);
+      return this.m.compose(s.pos, this.q.setFromAxisAngle(this.v.set(0, 1, 0), s.heading), this.v.set(1, 1, 1));
+    }
+    const top = LEAP + CLIMB;
+    s.up = this.leaving ? s.up - dt * 1.3 : Math.min(top, s.up + dt);
+    const k = clamp((s.up - LEAP) / CLIMB, 0, 1), seated = clamp((k - 0.85) / 0.15, 0, 1);
+    // winding a little round the body on the way up
+    host.cling(seat.around + Math.sin(k * Math.PI) * 0.7 * (s.seat % 2 ? 1 : -1), LOW + (seat.y - LOW) * k, seat.upright * seated, this.base);
+    this.q2.setFromRotationMatrix(this.base);
+    const p = this.v2.setFromMatrixPosition(this.base);
+    if (seat.head && k > 0.8) {
+      // a last hop from its shoulder onto its head
+      const h = clamp((k - 0.8) / 0.2, 0, 1);
+      host.onHead(this.bm);
+      p.lerp(this.v3.setFromMatrixPosition(this.bm), h); p.y += Math.sin(h * Math.PI) * 0.35;
+      this.q2.slerp(this.q.setFromRotationMatrix(this.bm), h);
+    }
+    if (s.up < LEAP) {
+      const j = clamp(s.up / LEAP, 0, 1), gy = this.floor(fx, fz);
+      p.set(fx + (p.x - fx) * j, gy + (p.y - gy) * j + Math.sin(j * Math.PI) * 0.5, fz + (p.z - fz) * j);
+      // facing the robot on the ground, turned up its body by the time it lands
+      s.heading = Math.atan2(low.x - fx, low.z - fz);
+      this.q2.slerpQuaternions(this.q.setFromAxisAngle(this.v.set(0, 1, 0), s.heading), this.q2, j);
+    }
+    s.pos.copy(p);
+    const moving = s.up > 0 && s.up < top ? 1 : 0;
+    s.lift = damp(s.lift, moving, 14, dt); s.phase += s.lift * dt * 18;
+    // the ones standing up on it sit up and look about
+    s.sit = damp(s.sit, seated * seat.upright * 0.7, 6, dt);
+    if (this.leaving && s.up <= 0) { s.mode = 'back'; s.speed = this.rng.range(4.5, 5.5); s.seat = -1; s.up = 0; s.heading += Math.PI; }
+    return this.m.compose(p, this.q2, this.v.set(1, 1, 1));
   }
 
   private m = new THREE.Matrix4();
@@ -154,10 +259,25 @@ export class Foxsquirrels {
   update(dt: number, t: number, rider: THREE.Vector3) {
     this.alertT = Math.max(0, this.alertT - dt);
     const alert = this.alertT > 0;
+    if (this.host) {
+      if (this.climbIn > 0 && (this.climbIn -= dt) <= 0) for (const s of this.list) if (s.seat >= 0) { s.mode = 'climb'; s.up = -1; }
+      if (this.covering > 0.95) this.upFor += dt;
+      this.host.cling(0, 0.4, 0, this.base);
+      const past = rider.z < this.base.elements[14] - 10;
+      if ((this.upFor > 4.5 && past) || this.upFor > 14) this.leaving = true;
+      if (this.leaving && !this.list.some((s) => s.seat >= 0)) this.host = null;
+    }
+    const climbing = this.host && this.climbIn <= 0;
     const sum = new THREE.Vector3();
     let nSum = 0, claimed = false;
     this.list.forEach((s, i) => {
       let moving = 0;
+      if (s.mode === 'climb') {
+        this.pose(i, s, this.climbStep(s, dt), s.lift, t);
+        if (s.holds && this.acorn && this.acorn.userData.owner === 'herd') this.acorn.position.set(0, 0.42, 0.24).applyMatrix4(this.bodyMatrix(i));
+        sum.add(s.pos); nSum++;
+        return;
+      }
       if (s.mode === 'perch' && s.perch) {
         s.perch.updateWorldMatrix(true, false);
         // riders sit low on the shoulder, so even sitting up to listen they stay below the robot's head
@@ -220,9 +340,13 @@ export class Foxsquirrels {
         this.acorn.position.set(0, 0.42, 0.24).applyMatrix4(this.bodyMatrix(i));
         this.acorn.visible = true;
       }
-      sum.add(s.pos); nSum++;
+      // while some of them climb, the photo is of those
+      if (!climbing) { sum.add(s.pos); nSum++; }
     });
-    if (nSum) { this.anchor.position.copy(sum.multiplyScalar(1 / nSum)); this.anchor.position.y = this.floor(this.anchor.position.x, this.anchor.position.z); }
+    if (nSum) {
+      this.anchor.position.copy(sum.multiplyScalar(1 / nSum));
+      if (!climbing) this.anchor.position.y = this.floor(this.anchor.position.x, this.anchor.position.z);
+    }
     for (const im of [this.body, this.tail, this.front, this.hind]) im.instanceMatrix.needsUpdate = true;
   }
 

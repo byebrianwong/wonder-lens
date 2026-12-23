@@ -12,6 +12,7 @@ import type { Subject } from './Subject';
 import { Hud } from './Hud';
 import { applyFilmStills, matchFilmStills, scorePhoto, snapshotCanvas, type PhotoResult } from './Photo';
 import { Album, summarize } from './Album';
+import { ChainRunner, HOLD, applyChain } from './Chains';
 import { applyLighting, emptyLightingState } from './lighting';
 import { pauseElement, type RequestStatus } from './Screens';
 import { bookProgress, catalogOf, clearBook, loadBook, recordPhoto, recordRequest, saveCatalog, type BookChange } from './PhotoBook';
@@ -78,6 +79,7 @@ export class Game {
   /** smoothed world velocity of each active subject, so throws can lead moving targets */
   private motion = new Map<Subject, { last: THREE.Vector3; vel: THREE.Vector3 }>();
   private stepVel = new THREE.Vector3();
+  private readonly still = new THREE.Vector3();
   private instM = new THREE.Matrix4();
   /** this ride's photo requests, ticked off as they are done */
   private requests: RequestStatus[] = [];
@@ -90,6 +92,8 @@ export class Game {
   /** ride time each subject's moment cue last played its sound */
   private cueHeard = new Map<string, number>();
   private cuesShown = false;
+  /** the chain reaction running now, if any */
+  private chains = new ChainRunner([]);
 
   constructor(o: GameOptions) {
     this.o = o;
@@ -108,6 +112,7 @@ export class Game {
     if (this.world.speedAt) this.ride.profile = (u) => this.world.speedAt!(u);
     (window as any).__dbg = { world: this.world, ride: this.ride, game: this, rig: this.rig, matchFilmStills };
     this.items = new Items(this.world, (pos, surface, spent) => this.onLand(pos, surface, spent), (s, pos) => this.onHit(s, pos));
+    this.chains = new ChainRunner(this.world.chains ?? []);
     this.puffs = new Puffs();
     this.world.scene.add(this.puffs.group);
     this.hud = new Hud(this.o.ui, def.title, def.itemName, def.callName, def.accent, this.o.input.isTouch);
@@ -199,6 +204,7 @@ export class Game {
     if (reacted.length) {
       setTimeout(() => this.o.audio.react(0.9), 200);
       this.announce(before, reacted);
+      this.chains.hit(reacted);
     }
   }
   /** A thrown item struck a character in mid-air. */
@@ -210,6 +216,7 @@ export class Game {
     if (reacted) {
       setTimeout(() => this.o.audio.react(0.9), 120);
       this.announce(before, [s]);
+      this.chains.hit([s]);
     }
     return reacted;
   }
@@ -241,6 +248,22 @@ export class Game {
     this.hud.centerMessage(others > 0 ? `${text}, +${others} more` : text);
   }
 
+  /** Run the chain reaction on: name each character as it joins, and keep the HUD's count up to date. */
+  private runChain(dt: number) {
+    const joined = this.chains.update(dt);
+    const live = this.chains.live;
+    for (const s of joined) {
+      this.hud.centerMessage(s.poseLabel ? `${s.name} · ${s.poseLabel}` : s.name);
+      // each link sounds a little higher than the last
+      this.o.audio.react(0.9 + 0.14 * (live?.members.length ?? 1));
+    }
+    const n = live?.members.length ?? 0;
+    const waiting = this.chains.next.length > 0;
+    if (joined.length && !waiting) this.o.audio.chime(n);
+    // one character reacting is only shown as a chain while the next is on its way
+    this.hud.setChain(live && (n >= 2 || waiting) ? { name: live.chain.name, links: n, of: live.of, left: waiting ? 1 : live.left / HOLD } : null);
+  }
+
   /** Where a throw goes: at the character under the reticle if one would react, else at the ground, water or wall it points at. */
   private throwTarget(): ThrowTarget | null {
     const cam = this.rig.camera;
@@ -254,7 +277,12 @@ export class Game {
         t = flightTime(cam.position.distanceTo(this.tmp.copy(point).addScaledVector(m.vel, t)));
         point.addScaledVector(m.vel, t);
       }
-      return { point, kind: s.crowd ? 'floor' : 'body' };
+      if (s.crowd) return { point, kind: 'floor' };
+      const at = new THREE.Vector3();
+      return {
+        point, kind: 'body',
+        track: (t) => (s.active ? s.center(at).addScaledVector(this.motion.get(s)?.vel ?? this.still, t) : null),
+      };
     }
     return this.surfaceUnderReticle();
   }
@@ -359,6 +387,7 @@ export class Game {
           () => this.o.onAgain(), () => this.exit(), this.o.relax, {
             fresh: this.fresh, knownSecrets: this.knownSecrets, onBook: () => this.showBook(),
             requester: this.o.def.requester, requests: this.requests, worldId: this.o.def.id,
+            chains: this.world.chains, chainsSeen: this.chains.longest,
           });
         dropRequests(this.o.def.id);
         // the photo book count is filled in once the last photo has been saved
@@ -441,6 +470,7 @@ export class Game {
     if (this.world.vehicleAt) this.o.audio.setVehicleLevel(this.world.vehicleAt(st.u));
     this.world.update(dt, st);
     for (const s of this.world.subjects) s.update(dt, st);
+    this.runChain(dt);
     this.trackMotion(dt);
     this.autoCamera(dt, inp);
     this.rig.update(dt, inp, this.world.cameraAnchor, this.time);
@@ -525,15 +555,18 @@ export class Game {
 
   /**
    * A sparkle over each subject whose timed moment is about to start (Subject.cueing), when it is on screen
-   * or just off its edge, and a soft sound the first time in 10 s. Hidden with the HUD in a relax ride.
+   * or just off its edge, and a soft sound the first time in 10 s. The same sparkle, without the sound, points
+   * at whoever a running chain reaction is about to reach. Hidden with the HUD in a relax ride.
    */
   private updateCues() {
     const list: Array<{ id: string; x: number; y: number; edge: boolean }> = [];
     if (!this.hud.minimal && !this.ride.finished) {
       const cam = this.rig.camera;
       cam.updateMatrixWorld();
+      const next = this.chains.next;
       for (const s of this.world.subjects) {
-        if (!s.cueing) continue;
+        const cueing = s.cueing;
+        if (!cueing && !next.includes(s)) continue;
         const c = s.center(this.tmp);
         if (c.distanceTo(cam.position) > s.maxDistance) continue;
         this.ndc.copy(c).project(cam);
@@ -542,7 +575,7 @@ export class Game {
         const x = clamp(this.ndc.x, -0.95, 0.95), y = clamp(this.ndc.y, -0.95, 0.95);
         // window size, not the HUD's: reading the window does not force a layout
         list.push({ id: s.id, x: (x + 1) / 2 * window.innerWidth, y: (1 - y) / 2 * window.innerHeight, edge });
-        if (this.time - (this.cueHeard.get(s.id) ?? -Infinity) >= CUE_SOUND_GAP) {
+        if (cueing && this.time - (this.cueHeard.get(s.id) ?? -Infinity) >= CUE_SOUND_GAP) {
           this.cueHeard.set(s.id, this.time);
           this.o.audio.cue();
         }
@@ -643,6 +676,7 @@ export class Game {
     const r = this.o.renderer;
     const dataUrl = snapshotCanvas(r.canvas);
     const result = scorePhoto(this.rig.camera, this.world.subjects, this.world.occluders, { symmetryBonus: this.o.def.id === 'anderson' }, this.ride.state.u, this.time, dataUrl);
+    applyChain(result, this.chains.live);
     applyFilmStills(result, matchFilmStills(result, this.world.filmStills ?? [], this.rig.camera));
     this.photos.push(result);
     if (this.film !== Infinity) this.film--;

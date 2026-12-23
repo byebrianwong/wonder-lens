@@ -3,7 +3,8 @@ import { Subject } from '../../../game/Subject';
 import { Drift } from '../../../engine/Particles';
 import { envelope } from '../../../engine/Rig';
 import { Rng, TAU, clamp, lerp, smoothstep } from '../../../engine/math';
-import { SETS } from '../layout';
+import { SETS, inTime } from '../layout';
+import type { Chain } from '../../../game/Chains';
 import { FILMS, forwardOf, optimize, showRange, type BuiltSet, type SetContext } from '../common';
 import { Birds, circlePose, circlers, lastLift, wingbeat } from '../laputa/birds';
 import { buildCastle, crystalFog } from '../laputa/castle';
@@ -119,8 +120,8 @@ export function buildLaputa(ctx: SetContext): BuiltSet {
   const eye = new THREE.Vector3();
   const robotS = new Subject({
     id: 'robot', name: 'The robot gardener', from: FILMS.laputa, group: robot.group, radius: 2.2, base: 1450, rarity: 'legendary',
-    hint: 'It tends the flowers at a memorial stone beside the path across Laputa, with foxsquirrels on its shoulders. Play the ocarina and it holds out a flower to you; toss an acorn near it and it picks it up to look at it.',
-    poses: { flower: { label: 'A flower for you', mult: 2.0 }, curious: { label: 'What is this?', mult: 1.5 } },
+    hint: 'It tends the flowers at a memorial stone beside the path across Laputa, with foxsquirrels on its shoulders. Play the ocarina and it holds out a flower to you; toss an acorn near it and it picks it up to look at it, and the foxsquirrels climb up it to look too.',
+    poses: { flower: { label: 'A flower for you', mult: 2.0 }, curious: { label: 'What is this?', mult: 1.5 }, covered: { label: 'Covered in foxsquirrels', mult: 1.9 } },
     centerOffset: new THREE.Vector3(0, 2.9, 0.3), facing: forwardOf(robot.head), maxDistance: 120, reactRange: 12,
     onCall: () => { if (robot.busy) return false; robot.offerFlower(eye); robotS.setPose('flower', 4.4); return true; },
     onItem: (pos) => {
@@ -133,20 +134,22 @@ export function buildLaputa(ctx: SetContext): BuiltSet {
       acorn.position.copy(roll.from); acorn.visible = true;
       robot.pickUp(acorn);
       robotS.setPose('curious', 5.2);
+      // the foxsquirrels want it
+      herd.climb(robot, 1.4);
       return true;
     },
   });
   const herdS = new Subject({
     id: 'foxsquirrels', name: 'Foxsquirrels', from: FILMS.laputa, group: herd.anchor, radius: 5, base: 900, rarity: 'rare', crowd: true,
-    hint: 'Big-eared, bushy-tailed little animals: two ride on the robot gardener and more scamper along the low walls beside the path, racing the Catbus. An acorn sends them dashing for it; the ocarina makes them sit up and listen.',
-    poses: { scamper: { label: 'Acorn rush!', mult: 1.6 }, listen: { label: 'All ears', mult: 1.4 } },
+    hint: 'Big-eared, bushy-tailed little animals: two ride on the robot gardener and more scamper along the low walls beside the path, racing the Catbus. An acorn sends them dashing for it, and near the robot they run up it with their prize; the ocarina makes them sit up and listen.',
+    poses: { scamper: { label: 'Acorn rush!', mult: 1.6 }, listen: { label: 'All ears', mult: 1.4 }, climb: { label: 'Up the robot they go', mult: 1.8 } },
     centerOffset: new THREE.Vector3(0, 0.6, 0), maxDistance: 70, reactRange: 20,
     onItem: (pos) => {
-      // if the robot has already taken this acorn, they run to its feet to look up at it instead
-      const robotHasIt = robot.busy && roll.t >= 0 && roll.t < 0.2;
-      const spot = robotHasIt ? roll.to.clone() : pos.clone().setY(floor(pos.x, pos.z) + 0.1);
-      if (!herd.dashTo(spot, robotHasIt ? null : acorn)) return false;
-      if (!robotHasIt && !robot.busy) {
+      // if the robot has already taken this acorn, they are on their way up it instead (see its onItem)
+      if (robot.busy && roll.t >= 0 && roll.t < 0.2) { foxRider.found(); return false; }
+      const spot = pos.clone().setY(floor(pos.x, pos.z) + 0.1);
+      if (!herd.dashTo(spot, acorn)) return false;
+      if (!robot.busy) {
         acorn.parent?.remove(acorn); group.add(acorn); acorn.position.copy(spot); acorn.rotation.set(0, 0, 0); acorn.visible = true;
         acorn.userData.owner = 'herd';
       }
@@ -183,18 +186,35 @@ export function buildLaputa(ctx: SetContext): BuiltSet {
   const foxRider = buildFoxsquirrelRider(ctx);
   const subjects = [robotS, herdS, fallenS, treeS, laputaS, foxRider.subject];
 
+  // ---------- chain reaction: up the robot ----------
+  const chains: Chain[] = [{
+    id: 'up-the-robot', name: 'Up the robot', from: FILMS.laputa,
+    hint: 'On Laputa, throw an acorn at the foxsquirrels, the robot gardener or, for the longest chain, the fallen robot as you leave it behind.',
+    links: [
+      { from: fallenS, to: herdS, lead: () => 0.9, react: () => { herd.alert(0.8); herdS.setPose('climb', 3); return true; } },
+      {
+        // startled, they go straight up it; with an acorn they get hold of that first
+        from: herdS, to: robotS,
+        lead: () => (inTime(riderZ, 3.6, -1458) === null ? null : herd.climb(robot, herdS.pose === 'scamper' ? 1.1 : 0.3)),
+        react: () => { robotS.setPose('covered', 3); return true; },
+      },
+      { from: robotS, to: herdS, lead: () => 1.5, react: () => { herdS.setPose('climb', 3); return true; } },
+      { from: robotS, to: treeS, lead: () => inTime(riderZ, 2.6, -1470), react: () => treeS.cause('call') },
+    ],
+  }];
+
   const crownPivot = castle.crown.parent!;
   // The island's own walls would hide its centre from every photo of it taken from outside, so they only
   // block photos once the rider is over the island (raycasts skip layer 31).
-  let proxiesFar: boolean | null = null;
+  let proxiesFar: boolean | null = null, riderZ = 0;
   const timed = [castle.falls.uniforms, castle.mist.uniforms, ...garden.water.map((w) => w.uniforms)];
   const zOf = (z: number, a: number, b: number) => z <= a && z > b;
 
   return {
-    id: 'laputa', group, show: showRange(road, SETS.laputa, 8, 6), occluders: [proxies], subjects, floor, water: -Infinity,
+    id: 'laputa', group, show: showRange(road, SETS.laputa, 8, 6), occluders: [proxies], subjects, chains, floor, water: -Infinity,
     bump(z) { const d = (z - plan.humpZ) / 1.5; return Math.abs(d) < 1 ? 0.28 * (1 - d * d) : 0; },
     update(dt, t, ride) {
-      const z = ride.position.z;
+      const z = riderZ = ride.position.z;
       // the rider's eye, on the Catbus's back
       eye.copy(ride.position).add(tmp.set(0, ctx.mount.seat.y, 0));
       const fog = ctx.scene.fog as THREE.FogExp2;
@@ -230,8 +250,12 @@ export function buildLaputa(ctx: SetContext): BuiltSet {
         if (acorn.parent === group) { acorn.position.lerpVectors(roll.from, roll.to, e); acorn.rotation.x = e * 9; }
         if (k >= 1) roll.t = -1;
       }
+      robot.covered = herd.covering;
       robot.update(dt, t);
       herd.update(dt, t, eye);
+      // while they are on it, that is what a photo of either shows
+      if (robot.covered > 0.05 && herdS.poseTimer < 0.3) herdS.setPose('climb', 0.4);
+      if (robot.covered > 0.6 && robotS.poseTimer < 0.3) robotS.setPose('covered', 0.4);
 
       // ---- birds ----
       birdDt = dt;

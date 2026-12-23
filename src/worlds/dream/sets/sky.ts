@@ -4,6 +4,7 @@ import { Puffs } from '../../../engine/Particles';
 import { clamp, smoothstep } from '../../../engine/math';
 import { NEST } from '../layout';
 import { TOUCH_Z } from '../route/sky';
+import type { Chain } from '../../../game/Chains';
 import { FILMS, type BuiltSet, type SetContext } from '../common';
 import { SkyLight, capColor } from '../sky/shared';
 import { CloudSea, findTouches, makeSeaHeight } from '../sky/cloudSea';
@@ -96,9 +97,21 @@ export function buildSky(ctx: SetContext): BuiltSet {
   const camPos = new THREE.Vector3(), eye = new THREE.Vector3(), riderVel = new THREE.Vector3(), lastPos = new THREE.Vector3(), fwd = new THREE.Vector3(), tmp = new THREE.Vector3();
   let havePos = false, prevZ = 0;
 
+  // ---------- chain reaction: the broom wobbles, Jiji yowls, the airship asks if they are all right, the storm answers ----------
+  const [kikiS, jijiS] = kiki.subjects, shipS = ship.subject;
+  const chains: Chain[] = [{
+    id: 'broom', name: 'Trouble on the broom', from: FILMS.kiki,
+    hint: 'Above the clouds, throw an acorn at Kiki while the airship is still ahead on the left.',
+    links: [
+      { from: kikiS, to: jijiS, lead: () => 0.4, react: () => { jijiS.setPose('startled', 1.8); return true; } },
+      { from: kikiS, to: shipS, lead: () => 1.6, react: () => shipS.cause('call') },
+      { from: shipS, to: nestS, lead: () => 2.0, react: () => { nest.storm(); nestS.setPose('lightning', 2.5); return true; } },
+    ],
+  }];
+
   const set: BuiltSet = {
     id: 'sky', group, show: [road.u(-860), road.u(-1545)],
-    occluders: [nest.proxy], subjects: [...kiki.subjects, ship.subject, nestS], water: -Infinity,
+    occluders: [nest.proxy], subjects: [...kiki.subjects, ship.subject, nestS], chains, water: -Infinity,
     floor: (x, z) => height(x, z),
     bump: (z) => {
       // a small dip of the camera just after each landing

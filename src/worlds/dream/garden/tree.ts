@@ -355,6 +355,9 @@ export function buildGiantTree(road: Road): GiantTree {
       // the ground heaves up round its foot
       mound.scale.set(lerp(0.5, 1, smoothstep(ERUPT.z0, ERUPT.z0 - 8, z)), Math.max(0.001, smoothstep(ERUPT.z0 + 0.5, ERUPT.z0 - 6, z)), lerp(0.5, 1, smoothstep(ERUPT.z0, ERUPT.z0 - 8, z)));
       group.visible = z < ERUPT.z0 + 1;
+      // the stand-ins are full size, so they hide nothing until the tree is nearly that big (rays only test layer 0)
+      const hides = size > 0.8 ? 0 : 31;
+      for (const m of proxies.children) m.layers.set(hides);
     },
     axisAt(y, out = tmp) {
       // the samples rise steadily, so find the pair that brackets the height

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { clamp } from '../engine/math';
 import type { Subject } from './Subject';
 import type { FilmStill } from './types';
+import type { ChainHit } from './Chains';
 
 export interface SubjectShot {
   subject: Subject;
@@ -25,6 +26,8 @@ export interface PhotoResult {
   time: number;
   /** film stills this photo recreates (see applyFilmStills) */
   stills?: FilmStillHit[];
+  /** the chain reaction it caught (see applyChain in Chains.ts) */
+  chain?: ChainHit;
 }
 
 /** A film still a photo matched, and the points it added. */

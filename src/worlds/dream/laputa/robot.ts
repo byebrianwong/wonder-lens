@@ -3,6 +3,7 @@ import { charToon, Painter } from '../../../engine/Paint';
 import { sculpt, profileShape, limbGeometry, Spring, envelope, outline, LookAt } from '../../../engine/Rig';
 import { clamp, lerp, Rng, TAU } from '../../../engine/math';
 import { css } from '../../ghibli/characterTextures';
+import type { ClimbHost } from './foxsquirrel';
 import { polarAtHeight, surfaceAt, type Character, type Shape } from '../../ghibli/character';
 
 /*
@@ -196,6 +197,11 @@ export interface Robot extends Character {
   /** the head, for the camera's look target */
   head: THREE.Object3D;
   readonly busy: boolean;
+  /** how covered in foxsquirrels it is, 0..1: it stands up straight, holds its arms out and looks round at them */
+  covered: number;
+  /** see ClimbHost in foxsquirrel.ts */
+  cling: ClimbHost['cling'];
+  onHead: ClimbHost['onHead'];
 }
 
 const OFFER = 5.2, PICK = 6.0;
@@ -277,7 +283,7 @@ export function makeRobot(): Robot {
   const sp = {
     lean: new Spring(0.36, 0.9, 0.85), twist: new Spring(0, 0.7, 0.9),
     rsx: new Spring(0.25, 1.1, 0.8), rsz: new Spring(-0.15, 1.1, 0.8), rel: new Spring(-0.3, 1.2, 0.8), rwr: new Spring(0, 1.2, 0.8),
-    lsx: new Spring(0.2, 1, 0.85), lel: new Spring(-0.2, 1, 0.85), curl: new Spring(0.4, 2, 0.8), glow: new Spring(1, 2, 0.9),
+    lsz: new Spring(0.08, 0.9, 0.7), cov: new Spring(0, 0.8, 0.9), lsx: new Spring(0.2, 1, 0.85), lel: new Spring(-0.2, 1, 0.85), curl: new Spring(0.4, 2, 0.8), glow: new Spring(1, 2, 0.9),
   };
   const look = new LookAt(1.0, 0.5);
   const tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3();
@@ -288,8 +294,26 @@ export function makeRobot(): Robot {
     tmp.copy(p); g.worldToLocal(tmp);
     return Math.atan2(tmp.x, tmp.z);
   };
+  const up = new THREE.Vector3(0, 1, 0), cx = new THREE.Vector3(), cy = new THREE.Vector3(), cz = new THREE.Vector3(), cn = new THREE.Vector3(), cp = new THREE.Vector3();
   const robot: Robot = {
-    group: g, watch: null, perches, head,
+    group: g, watch: null, perches, head, covered: 0,
+    cling(around, y, upright, out) {
+      const s0 = onBell(around, y);
+      lean.updateWorldMatrix(true, false);
+      cp.copy(s0.p).applyMatrix4(lean.matrixWorld);
+      cn.copy(s0.n).transformDirection(lean.matrixWorld);
+      // clinging: feet to the shell, head up it. upright: standing, facing out
+      cy.copy(cn).lerp(up, upright).normalize();
+      cz.copy(up).lerp(cn, upright);
+      cz.addScaledVector(cy, -cz.dot(cy)).normalize();
+      return out.makeBasis(cx.crossVectors(cy, cz), cy, cz).setPosition(cp);
+    },
+    onHead(out) {
+      head.updateWorldMatrix(true, false);
+      cy.set(0, 1, 0).transformDirection(head.matrixWorld);
+      cz.set(0, 0, 1).transformDirection(head.matrixWorld);
+      return out.makeBasis(cx.crossVectors(cy, cz), cy, cz).setPosition(cp.set(0, 0.42, -0.02).applyMatrix4(head.matrixWorld));
+    },
     get busy() { return offerT >= 0 || pickT >= 0; },
     offerFlower(to) { if (this.busy) return; offerT = 0; offerTo.copy(to); },
     pickUp(a) { if (this.busy) return; pickT = 0; acorn = a; },
@@ -313,6 +337,19 @@ export function makeRobot(): Robot {
       // of the feet, among the flowers, and the other hangs straight down
       rsx = -(leanT + 0.3) + Math.sin(t * 0.55) * 0.1;
       lsx = -(leanT + 0.06) + Math.sin(t * 0.4) * 0.04;
+      let lsz = 0.08;
+      const cov = clamp(sp.cov.update(this.covered, dt), 0, 1);
+      if (cov > 0.001) {
+        // covered in foxsquirrels: up straight, so they do not fall off, arms held out for them, looking from
+        // one shoulder to the other
+        const sway = Math.sin(t * 1.4) * 0.06;
+        leanT = lerp(leanT, -0.04, cov);
+        rsx = lerp(rsx, -0.35, cov); rsz = lerp(rsz, -0.85 + sway, cov); rel = lerp(rel, -0.5, cov); rwr = lerp(rwr, -0.2, cov);
+        lsx = lerp(lsx, -0.35, cov); lsz = lerp(lsz, 0.85 + sway, cov); lel = lerp(lel, -0.5, cov);
+        curl = lerp(curl, 0.15, cov); glow = lerp(glow, 1.5 + Math.sin(t * 5) * 0.15, cov);
+        twistT = Math.sin(t * 0.9) * 0.16 * cov;
+        if (cov > 0.3) lookAt = null;
+      }
       if (offerT >= 0) {
         offerT += dt;
         const pluck = envelope(offerT, 0, 0.45, 0.6, 1.0), raise = envelope(offerT, 0.75, 1.8, 4.2, 5.0);
@@ -348,13 +385,14 @@ export function makeRobot(): Robot {
       for (const p of perches) p.rotation.x = -lean.rotation.x;
       R.sh.rotation.x = sp.rsx.update(rsx, dt); R.sh.rotation.z = sp.rsz.update(rsz, dt);
       R.el.rotation.x = sp.rel.update(rel, dt); R.wr.rotation.x = sp.rwr.update(rwr, dt);
-      L.sh.rotation.x = sp.lsx.update(lsx, dt); L.sh.rotation.z = 0.08; L.el.rotation.x = sp.lel.update(lel, dt);
+      L.sh.rotation.x = sp.lsx.update(lsx, dt); L.sh.rotation.z = sp.lsz.update(lsz, dt); L.el.rotation.x = sp.lel.update(lel, dt);
       const c = sp.curl.update(curl, dt);
       for (const a of arms) for (const f of a.fingers) { f.a.rotation.x = -c * 0.6; f.b.rotation.x = -c * 0.8; }
       // head: follows a watched point, or tilts curiously at the acorn in its hand
       const [yaw, pitch] = look.update(head, lookAt, dt);
       const tilt = pickT > 2.4 && pickT < 4.8 ? Math.sin((pickT - 2.4) * 2.6) * 0.35 : 0;
-      head.rotation.set(pitch + (pickT > 1.6 && pickT < 5 ? 0.35 : 0) + (lookAt ? 0 : 0.25), yaw, tilt);
+      const free = pickT < 0 && offerT < 0 ? cov : 0;
+      head.rotation.set(pitch + (pickT > 1.6 && pickT < 5 ? 0.35 : 0) + (lookAt ? 0 : 0.25 * (1 - free)), yaw + Math.sin(t * 1.25) * 0.75 * free, tilt + Math.sin(t * 2.5) * 0.12 * free);
       // the knees give a little when it bends
       const l = lean.rotation.x;
       for (const leg of legs) { leg.hip.position.y = 1.55 - l * 0.08; leg.hip.rotation.x = -0.18 - l * 0.25; leg.knee.rotation.x = 0.36 + l * 0.35; leg.ankle.rotation.x = -0.18 - l * 0.1; }

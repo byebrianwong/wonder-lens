@@ -57,6 +57,13 @@ export interface SootSwarm {
   swirl(): void;
   /** they scatter from a point (an acorn) */
   scatter(p: THREE.Vector3): void;
+  /**
+   * Those nearest `target` drop to the ground (`height` gives it), run there and dance round it, then vanish and
+   * go back to drifting out of the house. Returns the seconds until they arrive, or null if none is near.
+   */
+  runTo(target: THREE.Vector3, height: (x: number, z: number) => number): number | null;
+  /** the ones that ran are thrown up in the air (something heavy landed among them) */
+  bounce(): void;
   /** 0..1: shrinks them all (they dwindle away) */
   fade: number;
 }
@@ -83,7 +90,16 @@ export function buildSootSwarm(windows: THREE.Vector3[], houseCentre: THREE.Vect
     return { w, out, phase: rng.range(0, 1), size: rng.range(1.1, 1.8), wob: rng.range(0, TAU), spin: rng.range(-1, 1), dist: rng.range(130, 190) };
   });
   const PERIOD = 26;
+  // the photo subject is those out in the open, past the corner of the house: `sum` counts each by how far out it is
+  const reachOut = (q: THREE.Vector3) => smoothstep(10, 22, (q.x - houseCentre.x) * W.x + (q.z - houseCentre.z) * W.z);
   let swirlT = -1, scatterT = -1;
+  // the run to someone: where each runner set off from, its place in the ring round them, and its own delay
+  const last = sprites.map(() => new THREE.Vector3());
+  let runners: Array<{ from: THREE.Vector3; a: number; r: number; delay: number } | null> = sprites.map(() => null);
+  const runP = new THREE.Vector3(), runSum = new THREE.Vector3();
+  let runT = -1, runDur = 0, popT = -1, ground: (x: number, z: number) => number = () => 0;
+  /** how long they dance round the one they ran to, and how long they take to vanish and come back */
+  const RING = 3.4, HOME = 1.2;
   const scatterP = new THREE.Vector3();
   const p = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3(), mtx = new THREE.Matrix4(), e = new THREE.Vector3(), yAxis = new THREE.Vector3(0, 1, 0);
   const sum = new THREE.Vector3();
@@ -91,13 +107,27 @@ export function buildSootSwarm(windows: THREE.Vector3[], houseCentre: THREE.Vect
     group, anchor, fade: 1,
     swirl() { swirlT = 0; },
     scatter(pt) { scatterT = 0; scatterP.copy(pt); },
+    runTo(target, height) {
+      if (runT >= 0) return null;
+      const near = last.map((v, i) => ({ i, d: Math.hypot(v.x - target.x, v.z - target.z) })).filter((x) => x.d < 75).sort((a, b) => a.d - b.d).slice(0, 15);
+      if (near.length < 4) return null;
+      ground = height; runP.copy(target);
+      runDur = clamp(near[near.length - 1].d / 21, 1.9, 2.9);
+      runners = sprites.map(() => null);
+      near.forEach((x, k) => { runners[x.i] = { from: last[x.i].clone(), a: (k / near.length) * TAU, r: 3.4 + (k % 3) * 0.7, delay: 0.25 + (k % 5) * 0.07 }; });
+      runT = 0; popT = -1;
+      return runDur + 0.4;
+    },
+    bounce() { popT = 0; },
     update(t, dt, camPos) {
       if (swirlT >= 0) { swirlT += dt; if (swirlT > 3.2) swirlT = -1; }
       if (scatterT >= 0) { scatterT += dt; if (scatterT > 3) scatterT = -1; }
       const sw = swirlT >= 0 ? envelope(swirlT, 0, 0.4, 2.4, 3.2) : 0;
       const sc = scatterT >= 0 ? envelope(scatterT, 0, 0.25, 1.2, 3) : 0;
-      sum.set(0, 0, 0);
-      let n = 0;
+      if (runT >= 0) { runT += dt; if (runT > runDur + RING + HOME + 0.6) runT = -1; }
+      if (popT >= 0) { popT += dt; if (popT > 1.1) popT = -1; }
+      sum.set(0, 0, 0); runSum.set(0, 0, 0);
+      let n = 0, nRun = 0;
       sprites.forEach((sp, i) => {
         const k = ((t / PERIOD + sp.phase) % 1 + 1) % 1;
         // out through the window, then up and away on the wind
@@ -109,7 +139,30 @@ export function buildSootSwarm(windows: THREE.Vector3[], houseCentre: THREE.Vect
         p.z += Math.cos(t * 0.7 + sp.wob) * (0.5 + far * 0.03);
         if (sw > 0) { const a = t * 4 + i; p.x += Math.cos(a) * 1.6 * sw; p.z += Math.sin(a) * 1.6 * sw; p.y += Math.abs(Math.sin(t * 7 + i)) * 1.2 * sw; }
         if (sc > 0) { e.copy(p).sub(scatterP); const d = e.length(); if (d < 14) p.addScaledVector(e.normalize(), (14 - d) * 0.5 * sc); }
-        const size = Math.max(0.001, sp.size * (1 - smoothstep(0.82, 1, k)) * (1 + Math.sin(t * 9 + sp.wob) * 0.04) * swarm.fade);
+        let shrink = 1 - smoothstep(0.82, 1, k);
+        const run = runT >= 0 ? runners[i] : null;
+        if (run) {
+          const r = runT - run.delay, away = r - runDur - RING;
+          // (coming home it shrinks to nothing where it is, then grows again back in the stream)
+          if (away < HOME / 2) {
+            const go = clamp(r / runDur, 0, 1), there = Math.max(0, r - runDur);
+            const a = run.a + there * 1.9;
+            e.set(runP.x + Math.cos(a) * run.r, 0, runP.z + Math.sin(a) * run.r);
+            const g = go * 0.4 + go * go * (3 - 2 * go) * 0.6;
+            e.x = run.from.x + (e.x - run.from.x) * g; e.z = run.from.z + (e.z - run.from.z) * g;
+            // down out of the air in the first third, then bounding along, and bouncing on the spot at the end
+            const floor = ground(e.x, e.z) + 0.45;
+            const hop = Math.abs(Math.sin(r * 9 + i * 1.7)) * (go < 1 ? 1.0 : 0.8);
+            const pop = popT >= 0 ? Math.sin(Math.PI * clamp(popT / 1.1, 0, 1)) * (2.2 + (i % 4) * 0.5) : 0;
+            e.y = run.from.y + (floor - run.from.y) * smoothstep(0, 0.35, go) + hop * smoothstep(0.1, 0.35, go) + pop;
+            // from wherever the drift has it now, onto the run
+            p.lerp(e, smoothstep(0, 0.25, r));
+            shrink = Math.max(shrink, smoothstep(0, 0.3, r)) * (1 - smoothstep(0, HOME / 2, away));
+            runSum.add(p); nRun++;
+          } else shrink *= smoothstep(HOME / 2, HOME, away);
+        }
+        last[i].copy(p);
+        const size = Math.max(0.001, sp.size * shrink * (1 + Math.sin(t * 9 + sp.wob) * 0.04) * swarm.fade);
         q.setFromAxisAngle(yAxis, Math.atan2(camPos.x - p.x, camPos.z - p.z));
         s.setScalar(size);
         mtx.compose(p, q, s);
@@ -122,10 +175,12 @@ export function buildSootSwarm(windows: THREE.Vector3[], houseCentre: THREE.Vect
           mtx.compose(e, q, s);
           pupils.setMatrixAt(i * 2 + k2, mtx);
         }
-        if (k > 0.05 && k < 0.6) { sum.add(p); n++; }
+        if (k > 0.05 && k < 0.6) { const o = reachOut(p); sum.addScaledVector(p, o); n += o; }
       });
       body.instanceMatrix.needsUpdate = true; eyes.instanceMatrix.needsUpdate = true; pupils.instanceMatrix.needsUpdate = true;
-      if (n) anchor.position.copy(sum.multiplyScalar(1 / n));
+      // the photo subject is the runners while they run, otherwise the ones drifting
+      if (nRun) anchor.position.copy(runSum.multiplyScalar(1 / nRun));
+      else if (n) anchor.position.copy(sum.multiplyScalar(1 / n));
     },
   };
   return swarm;

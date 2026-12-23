@@ -15,6 +15,8 @@ export interface ThrowTarget {
   kind: 'body' | 'floor' | 'wall';
   /** outward surface normal, for walls */
   normal?: THREE.Vector3;
+  /** for a character: where its middle will be in `t` seconds, going by how it moves now; null once it is gone */
+  track?: (t: number) => THREE.Vector3 | null;
 }
 
 export type Surface = 'ground' | 'water' | 'wall';
@@ -91,6 +93,10 @@ export class Items {
       const p = this.list[i];
       const m = p.mesh.position;
       p.prev.copy(m);
+      // keep the arc on a character that changes course after the throw, until just before it gets there
+      const left = p.arrive - p.age;
+      const at = !p.spent && left > 0.08 ? p.target?.track?.(left) : null;
+      if (at) { p.vel.subVectors(at, m).divideScalar(left); p.vel.y += 0.5 * GRAVITY * left; }
       p.age += dt;
       p.vel.y -= GRAVITY * dt;
       m.addScaledVector(p.vel, dt);
@@ -135,6 +141,8 @@ export class Items {
       const k = clamp(toC.subVectors(center, p.prev).dot(seg) / len2, 0, 1);
       closest.copy(p.prev).addScaledVector(seg, k);
       if (closest.distanceToSquared(center) > r * r) continue;
+      // thrown from beside a passenger and flying away from them: it has not hit them
+      if (toC.lengthSq() < r * r && toC.dot(seg) <= 0) continue;
       const reacted = this.onHit(s, closest.clone());
       if (reacted && s.swallows) return 'swallowed';
       // bounce off the surface of the character's sphere, losing most of the speed

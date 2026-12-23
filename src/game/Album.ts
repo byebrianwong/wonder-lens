@@ -2,6 +2,7 @@ import type { PhotoResult } from './Photo';
 import type { Subject } from './Subject';
 import type { BookProgress } from './PhotoBook';
 import type { Requester } from './types';
+import { chainSubjects, type Chain } from './Chains';
 import { requestsHtml, type RequestStatus } from './Screens';
 import { boardHtml, MAX_SHARE, savedHtml, saveFormHtml, wireShots } from './Board';
 import { rememberName, savedName, submitRun } from './Leaderboard';
@@ -15,6 +16,8 @@ export interface AlbumSummary {
   found: number;
   /** the best photo of each film still matched this ride, by still id; each still's bonus counts once */
   stills: Map<string, PhotoResult>;
+  /** the photo that caught each chain reaction at its longest, by chain id; each chain's bonus counts once */
+  chains: Map<string, PhotoResult>;
   rank: string;
   rankBlurb: string;
 }
@@ -32,6 +35,9 @@ export function summarize(photos: PhotoResult[], subjects: Subject[]): AlbumSumm
   for (const [id, p] of best) total += p.shots.find((x) => x.subject.id === id)?.score ?? 0;
   const stills = new Map<string, PhotoResult>();
   for (const p of photos) for (const h of p.stills ?? []) if (!stills.has(h.id)) { stills.set(h.id, p); total += h.bonus; }
+  const chains = new Map<string, PhotoResult>();
+  for (const p of photos) if (p.chain && p.chain.bonus > (chains.get(p.chain.id)?.chain!.bonus ?? 0)) chains.set(p.chain.id, p);
+  for (const p of chains.values()) total += p.chain!.bonus;
   const found = best.size;
   // secret subjects count towards the rank only as a bonus: a ride that misses them can still be a Legend
   const regular = subjects.filter((s) => !s.secret).length;
@@ -44,7 +50,7 @@ export function summarize(photos: PhotoResult[], subjects: Subject[]): AlbumSumm
     Visitor: 'You caught a few glimpses. Ride again and look everywhere, including behind you.',
     Passenger: 'Sometimes it is enough to just watch the world go by.',
   }[rank]!;
-  return { photos, bestBySubject: best, totalScore: total, found, stills, rank, rankBlurb: blurb };
+  return { photos, bestBySubject: best, totalScore: total, found, stills, chains, rank, rankBlurb: blurb };
 }
 
 /** What the album shows beyond the ride itself: the photo book and the photo requests. */
@@ -58,6 +64,9 @@ export interface AlbumExtras {
   onBook?: () => void;
   requester?: Requester;
   requests?: RequestStatus[];
+  /** the world's chain reactions, and the longest each one got this ride, by id */
+  chains?: Chain[];
+  chainsSeen?: ReadonlyMap<string, number>;
   /** the world's id: shows the form that saves the ride to the leaderboard */
   worldId?: string;
 }
@@ -95,6 +104,7 @@ export class Album {
     const freshCount = extras.fresh?.size ?? 0;
     const requests = extras.requests?.length
       ? `<section class="album-requests">${requestsHtml(extras.requester, extras.requests)}</section>` : '';
+    const chains = extras.chains?.length ? chainsHtml(extras.chains, extras.chainsSeen, summary) : '';
     const sorted = summary.photos.slice().sort((a, b) => b.total - a.total);
     const hero = sorted[0];
     const heroHtml = hero ? `<section class="hero-shot"><h2>Shot of the ride</h2><figure class="album-photo hero" data-id="${hero.id}"><img src="${hero.dataUrl}"><figcaption><b>${hero.primary ? hero.primary.subject.name : 'Scenery'}</b><span>${stars(hero.stars)}</span><em>${hero.total.toLocaleString()} pts${hero.bonuses.length ? ' · ' + hero.bonuses.join(' · ') : ''}</em></figcaption></figure></section>` : '';
@@ -125,6 +135,7 @@ export class Album {
         ${heroHtml}
         ${requests}
         <section><h2>Field guide</h2><div class="guide">${guide}</div></section>
+        ${chains}
         <section><h2>Your photos</h2><div class="album-grid">${photos || '<p class="empty">No photos this time. Next ride, try the shutter.</p>'}</div></section>
       </div>
       <div class="lightbox"><img><div class="lightbox-bar"><a class="btn" download="ride-photo.jpg">Save photo</a><button class="btn" data-act="close">Close</button></div></div>`;
@@ -149,6 +160,24 @@ export class Album {
     if (save && extras.worldId) mountSave(save, summary, sorted, extras.worldId);
   }
   destroy() { this.root.remove(); }
+}
+
+/** The chain reactions: the ones photographed, the ones only set off, and how to start the rest. */
+function chainsHtml(chains: Chain[], seen: ReadonlyMap<string, number> | undefined, summary: AlbumSummary) {
+  const items = chains.map((c) => {
+    const p = summary.chains.get(c.id);
+    const links = Math.max(p?.chain!.links ?? 0, seen?.get(c.id) ?? 0);
+    if (!links) {
+      return `<div class="guide-item"><div class="guide-thumb"><span>?</span></div>
+        <div class="guide-text"><div class="guide-name">???</div><div class="guide-from">${c.from}</div><div class="guide-hint">${c.hint}</div></div></div>`;
+    }
+    // a secret character can take a chain past its full length, so the full length does not give one away
+    const full = Math.max(links, chainSubjects(c).filter((s) => !s.secret).length);
+    const got = p ? `×${p.chain!.links} photographed · +${p.chain!.bonus.toLocaleString()} pts` : 'No photo of it this time';
+    return `<div class="guide-item ${p ? 'found' : ''}"><div class="guide-thumb">${p ? `<img src="${p.dataUrl}">` : `<span>×${links}</span>`}</div>
+      <div class="guide-text"><div class="guide-name">${c.name}</div><div class="guide-from">Reached ${links} of ${full}</div><div class="guide-score">${got}</div></div></div>`;
+  }).join('');
+  return `<section><h2>Chain reactions</h2><div class="guide">${items}</div></section>`;
 }
 
 /** The "save to the leaderboard" form: a name, up to three photos to share, then the board. */

@@ -133,7 +133,9 @@ function build(ctx: WorldContext): BuiltWorld {
     onCall: () => { if (kind !== 'foot' && kind !== 'free') return false; mount.catbus.grin(); catbusSubject.setPose('grin', 3); return true; },
   });
   const subjects: Subject[] = [catbusSubject, ...list.flatMap((s) => s.subjects)];
-  const occluders = list.flatMap((s) => s.occluders);
+  // Only the scenes on show can hide anything. Their land overlaps along the ride (the home valley's hills reach back
+  // under Howl's meadow), and a scene's moving stand-ins wait at the origin until it starts.
+  const occluders: THREE.Object3D[] = [];
 
   // ---------- light and colour along the ride ----------
   // Night keys follow Haku's night sea: blue fill from below as well as above (not green), so shadows stay deep
@@ -255,6 +257,7 @@ function build(ctx: WorldContext): BuiltWorld {
     groundHeight: (x, z) => current.floor(x, z),
     speedAt: (u) => speedAtZ(curve.getPointAt(clamp(u, 0, 1)).z),
     filmStills: filmStills(K, () => sky.uniforms.moonDir.value),
+    chains: list.flatMap((s) => s.chains ?? []),
     makeProjectile: () => {
       // an acorn: a nut with a little cap
       const g = new THREE.Group();
@@ -313,6 +316,8 @@ function build(ctx: WorldContext): BuiltWorld {
         if (on) s.update(dt, t, ride);
         else for (const sub of s.subjects) sub.active = false;
       }
+      occluders.length = 0;
+      for (const s of list) if (s.group.visible) occluders.push(...s.occluders);
       ctx.camera.getWorldPosition(camPos);
       skies.update(z, t, camPos, sky.uniforms, (scene.fog as THREE.FogExp2).color);
       lights.update(u, t);

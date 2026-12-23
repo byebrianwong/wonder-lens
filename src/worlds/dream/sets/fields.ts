@@ -8,7 +8,8 @@ import { flowerField, fluffyForest, type FluffyStyle } from '../../../engine/Fol
 import { Heading, Spring, envelope } from '../../../engine/Rig';
 import { Rng, TAU, clamp, fbm, lerp, smoothstep } from '../../../engine/math';
 import type { Sky } from '../../../engine/Sky';
-import { SETS } from '../layout';
+import { SETS, inTime } from '../layout';
+import type { Chain } from '../../../game/Chains';
 import { FILMS, boxProxy, forwardOf, lightShaft, optimize, showRange, type BuiltSet, type SetContext } from '../common';
 import { BACK_Z, HOUSES, SPOTS, buildLand, hillDistance } from '../fields/land';
 import { MAX_LAMPS } from '../fields/paddyWater';
@@ -400,7 +401,7 @@ export function buildFields(ctx: SetContext): BuiltSet {
   group.add(ffAnchor);
   const firefliesS = new Subject({
     id: 'fireflies', name: 'Fireflies', from: FILMS.totoro, group: ffAnchor, radius: 9, base: 380, crowd: true,
-    hint: 'Glowing over the rice fields all along the wire. Throw an acorn among them and a cloud of them rises.',
+    hint: 'Glowing over the rice fields all along the wire. Throw an acorn among them and a cloud of them rises; near the owl\'s pole, it ruffles the owl.',
     poses: { rise: { label: 'Fireflies rising', mult: 1.6 } }, centerOffset: new THREE.Vector3(0, 1.6, 0), maxDistance: 90, reactRange: 18,
     onItem: (pos) => { flies.burst(pos, 44); firefliesS.setPose('rise', 4); return true; },
   });
@@ -408,7 +409,7 @@ export function buildFields(ctx: SetContext): BuiltSet {
   let flareT = -1;
   const stopS = new Subject({
     id: 'busstop', name: 'Inari-mae bus stop', from: FILMS.totoro, group: stop.group, radius: 2.4, base: 450,
-    hint: 'Below the wire on the left: the stop where the girls waited in the rain, its lamp on the pole and the little fox shrine behind. Play the ocarina there.',
+    hint: 'Below the wire on the left: the stop where the girls waited in the rain, its lamp on the pole and the little fox shrine behind. Play the ocarina there, or hit the sign with an acorn: the Totoro waiting beside it will hear.',
     poses: { glow: { label: 'The lamp flares, the foxes watch', mult: 1.5 }, ding: { label: 'Ding!', mult: 1.4 } },
     centerOffset: new THREE.Vector3(0, 2.2, 0), maxDistance: 110, reactRange: 6,
     onCall: () => { flareT = 0; stopS.setPose('glow', 2.4); return true; },
@@ -416,6 +417,39 @@ export function buildFields(ctx: SetContext): BuiltSet {
   });
   const subjects = [totoroS, camphorS, owlS, firefliesS, stopS, ...rainStop.subjects];
   for (const s of subjects) s.active = false;
+
+  // ---------- chain reactions ----------
+  const [rainTotoroS, rainGirlsS] = rainStop.subjects;
+  const chains: Chain[] = [
+    {
+      // fireflies rise past the owl, whose hoot rolls Totoro over; the wind of his roll lifts more fireflies
+      id: 'owl-pole', name: 'Fireflies and feathers', from: FILMS.totoro,
+      hint: 'Over the rice fields, throw an acorn among the fireflies as you come up to the owl on its telephone pole.',
+      links: [
+        { from: firefliesS, to: owlS, lead: () => { flies.burst(tmp.copy(lines.owlSeat).setY(lines.owlSeat.y - 3.5), 40); return inTime(lastRide.z, 1.3, -462); }, react: () => owlS.cause('item') },
+        { from: owlS, to: totoroS, lead: () => 1.0, react: () => totoroS.cause('item') },
+        { from: totoroS, to: firefliesS, lead: () => 1.2, react: () => firefliesS.cause('item') },
+      ],
+    },
+    {
+      // the sign rings, Totoro thinks it is the bus and jumps, and everything shakes
+      id: 'bus-bell', name: 'Was that the bus?', from: FILMS.totoro,
+      hint: 'Past the bus stop in the rain, hit the bus stop sign with an acorn.',
+      links: [
+        { from: stopS, to: rainTotoroS, lead: () => inTime(lastRide.z, 0.7, -545), react: () => rainTotoroS.cause('call') },
+        { from: rainTotoroS, to: rainGirlsS, lead: () => inTime(lastRide.z, 1.75, -556), react: () => { rainGirlsS.setPose('look', 3.6); return true; } },
+        { from: rainTotoroS, to: stopS, lead: () => inTime(lastRide.z, 2.4, -545), react: () => stopS.cause('item') },
+        {
+          from: rainGirlsS, to: firefliesS, lead: () => 1.5,
+          react: () => {
+            const p = rainTotoroS.center(new THREE.Vector3());
+            for (const [dx, dz] of [[3, -5], [-3, -7], [5, 4]]) flies.burst(tmp.set(p.x + dx, H(p.x + dx, p.z + dz) + 0.3, p.z + dz), 20);
+            return firefliesS.cause('item');
+          },
+        },
+      ],
+    },
+  ];
 
   // ---------- hide what the fog has swallowed ----------
   const culler = new FogCuller();
@@ -435,7 +469,7 @@ export function buildFields(ctx: SetContext): BuiltSet {
   const lampOrder = glowSpots.slice();
 
   return {
-    id: 'fields', group, show: showRange(road, SETS.fields, 70, 110), occluders, subjects,
+    id: 'fields', group, show: showRange(road, SETS.fields, 70, 110), occluders, subjects, chains,
     floor: land.floor,
     water: 0,
     update(dt, t, ride) {

@@ -330,7 +330,28 @@ kbd { display: inline-block; font-family: var(--sans); font-size: 0.72em; paddin
 .glint i + i { transform: rotate(90deg); }
 .cue.edge .glint { opacity: 0.65; animation-duration: 0.8s; }
 @keyframes glint { 0%, 100% { transform: scale(0.55) rotate(0deg); opacity: 0.6; } 50% { transform: scale(1.05) rotate(45deg); opacity: 1; } }
-.hud.minimal .hud-requests, .hud.minimal .cues { opacity: 0; }
+.hud.minimal .hud-requests, .hud.minimal .cues, .hud.minimal .chain { opacity: 0; }
+
+/* ---------- chain reactions: the count over the reticle, and the album's section ---------- */
+.chain { position: absolute; left: 50%; bottom: calc(50% + min(19vw, 23vh) + 42px); transform: translate(-50%, 6px); display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 7px 16px 9px; border-radius: 12px; background: rgba(10,12,18,0.42); opacity: 0; transition: opacity 0.3s, transform 0.3s; white-space: nowrap; }
+.chain.show { opacity: 1; transform: translate(-50%, 0); }
+.chain-count { font-family: var(--serif); font-size: 1.35rem; line-height: 1; color: #ffd98a; }
+.chain-count.bump { animation: chain-bump 0.45s ease-out; }
+@keyframes chain-bump { 0% { transform: scale(1); } 30% { transform: scale(1.35); } 100% { transform: scale(1); } }
+.chain-pips { display: flex; gap: 6px; }
+.chain-pips i { width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid rgba(255,255,255,0.6); }
+.chain-pips i.on { background: #ffd98a; border-color: #ffd98a; box-shadow: 0 0 7px rgba(255,217,138,0.8); }
+.chain-name { font-size: 0.72rem; letter-spacing: 0.04em; color: rgba(255,255,255,0.8); }
+.chain-time { width: 100%; height: 2px; border-radius: 1px; overflow: hidden; background: rgba(255,255,255,0.16); }
+.chain-time i { display: block; height: 100%; background: #ffd98a; transform-origin: left; }
+@media (max-width: 720px) { .chain { bottom: calc(50% + 28vw + 38px); } }
+/* a phone on its side: one line, above the message over the reticle */
+@media (max-height: 520px) {
+  .chain { bottom: auto; top: 10px; flex-direction: row; gap: 10px; padding: 7px 14px 8px; }
+  .chain-count { font-size: 1.1rem; }
+  .chain-name { display: none; }
+  .chain-time { position: absolute; left: 14px; right: 14px; bottom: 3px; width: auto; }
+}
 
 /* ---------- photo book ---------- */
 .book { position: absolute; inset: 0; overflow-y: auto; background: #0b0e14; opacity: 0; transition: opacity 0.5s; z-index: 6; }

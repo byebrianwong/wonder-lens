@@ -37,6 +37,8 @@ export class Hud {
   private lastTag = '';
   private requestsEl: HTMLElement;
   private cueLayer: HTMLElement;
+  private chainEl: HTMLElement;
+  private lastChain = '';
   /** one sparkle element per cueing subject, by subject id */
   private cueEls = new Map<string, HTMLElement>();
 
@@ -65,6 +67,7 @@ export class Hud {
     this.requestsEl = el('div', 'hud-requests', right);
     this.toasts = el('div', 'toasts', this.root);
     this.centerMsg = el('div', 'center-msg', this.root);
+    this.chainEl = el('div', 'chain', this.root, '<div class="chain-count"></div><div class="chain-pips"></div><div class="chain-name"></div><div class="chain-time"><i></i></div>');
     this.lockHint = el('div', 'lock-hint', this.root, 'Click to take the controls');
     const zoom = el('div', 'zoom', this.root, '<div class="zoom-label">ZOOM</div><div class="zoom-track"><div class="zoom-fill"></div></div>');
     this.zoomFill = zoom.querySelector('.zoom-fill') as HTMLElement;
@@ -235,6 +238,26 @@ export class Hud {
       e.classList.remove('show');
       setTimeout(() => e.remove(), 400);
     }
+  }
+  /**
+   * The running chain reaction: how many characters are in it, a dot for each it can still reach, its name,
+   * and how much time is left to photograph it (0..1). null puts it away.
+   */
+  setChain(c: { name: string; links: number; of: number; left: number } | null) {
+    this.chainEl.classList.toggle('show', !!c);
+    if (!c) { this.lastChain = ''; return; }
+    (this.chainEl.querySelector('.chain-time i') as HTMLElement).style.transform = `scaleX(${Math.max(0, Math.min(1, c.left)).toFixed(3)})`;
+    const key = `${c.name}/${c.links}/${c.of}`;
+    if (key === this.lastChain) return;
+    this.lastChain = key;
+    const [count, pips, name] = Array.from(this.chainEl.children) as HTMLElement[];
+    count.textContent = c.links > 1 ? `Chain ×${c.links}` : 'Chain';
+    pips.innerHTML = Array.from({ length: c.of }, (_, i) => `<i class="${i < c.links ? 'on' : ''}"></i>`).join('');
+    name.textContent = c.name;
+    this.chainEl.classList.toggle('full', c.links >= c.of);
+    count.classList.remove('bump');
+    void count.offsetWidth; // restart the animation
+    count.classList.add('bump');
   }
   destroy() { clearTimeout(this.centerTimer); this.root.remove(); }
   get titleElement() { return this.titleEl; }
