@@ -10,7 +10,7 @@ export const VIEWPORTS = {
  * A window-sized box that stands in for the game's #ui layer, so the overlay screens
  * (which are positioned to fill #ui) lay out the same way they do in the game.
  * `backdrop` puts a still frame of the ride behind them.
- * `fullHeight` lets a scrolling screen (menu, album) grow to its full length, so the
+ * `fullHeight` lets a scrolling screen (the album, a leaderboard) grow to its full length, so the
  * snapshot shows all of it instead of the first window's worth.
  */
 export function screen(o: { backdrop?: boolean; fullHeight?: boolean } = {}) {

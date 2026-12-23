@@ -119,6 +119,7 @@ export class Game {
     this.hud.onShoot = () => this.shoot();
     this.hud.onThrow = () => this.throwItem();
     this.hud.onCall = () => this.call();
+    this.hud.onPause = () => this.togglePause();
     this.hud.onZoom = (d) => { this.rig.fovT = Math.max(this.rig.fovBase / 3.2, Math.min(this.rig.fovBase, this.rig.fovT + d * 12)); };
     this.hud.setMinimal(this.o.relax);
     this.film = this.o.relax ? Infinity : FILM_MAX;
@@ -343,13 +344,13 @@ export class Game {
     this.o.input.suspended = true;
     this.o.audio.setPaused(true);
     this.o.input.releaseLock();
-    const p = pauseElement({ title: this.o.def.title, hudHidden: this.hud.minimal, mouseMode: this.o.input.mode, muted: this.o.audio.muted });
+    const p = pauseElement({ title: this.o.def.title, hudHidden: this.hud.minimal, mouseMode: this.o.input.mode, muted: this.o.audio.muted, touch: this.o.input.isTouch });
     this.o.ui.appendChild(p);
     this.pauseEl = p;
     requestAnimationFrame(() => p.classList.add('show'));
     p.querySelector('[data-act=resume]')!.addEventListener('click', () => this.resume());
     p.querySelector('[data-act=relax]')!.addEventListener('click', () => { this.hud.setMinimal(!this.hud.minimal); this.resume(); });
-    p.querySelector('[data-act=mouse]')!.addEventListener('click', () => {
+    p.querySelector('[data-act=mouse]')?.addEventListener('click', () => {
       this.o.input.mode = this.o.input.mode === 'lock' ? 'drag' : 'lock';
       localStorage.setItem('ride.mouse', this.o.input.mode);
       this.resume();

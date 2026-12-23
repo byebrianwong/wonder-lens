@@ -4,7 +4,7 @@ import { Input } from './engine/Input';
 import { AudioEngine } from './engine/Audio';
 import { Game } from './game/Game';
 import { WORLDS } from './worlds';
-import { loadingElement, menuElement } from './game/Screens';
+import { loadingElement, menuElement, updateMenu } from './game/Screens';
 import { bookProgress, clearBook, loadBook } from './game/PhotoBook';
 import { currentRequests } from './game/Requests';
 import { BookView } from './game/BookView';
@@ -37,54 +37,46 @@ let game: Game | null = null;
 let selected: WorldDef = WORLDS[0];
 let relax = false;
 
-async function showMenu(fadeIn = true) {
-  // each world's photo book, for the counts on the cards and the selected world's requests
-  const books = await Promise.all(WORLDS.map((w) => loadBook(w.id)));
-  const progress = Object.fromEntries(books.map((b) => [b.world, b.catalog ? bookProgress(b) : null]));
-  const selectedBook = books.find((b) => b.world === selected.id)!;
-  const scroll = ui.querySelector<HTMLElement>('.menu')?.scrollTop ?? 0;
+async function showMenu() {
+  // each world's photo book, for the selected world's count
+  const loadProgress = async () => {
+    const books = await Promise.all(WORLDS.map((w) => loadBook(w.id)));
+    return Object.fromEntries(books.map((b) => [b.world, b.catalog ? bookProgress(b) : null]));
+  };
+  let books = await loadProgress();
+  const state = () => ({ worlds: WORLDS, selected, relax, books });
   ui.innerHTML = '';
-  const menu = menuElement({ worlds: WORLDS, selected, relax, mouseLock: input.mode === 'lock', books: progress, requests: currentRequests(selectedBook) });
+  const menu = menuElement(state());
   ui.appendChild(menu);
-  if (!fadeIn) menu.scrollTop = scroll;
-  if (fadeIn) requestAnimationFrame(() => menu.classList.add('show'));
-  else menu.classList.add('show');
-  menu.querySelectorAll<HTMLButtonElement>('.book-btn').forEach((b) => b.addEventListener('click', async () => {
-    const def = WORLDS.find((w) => w.id === b.dataset.book) ?? WORLDS[0];
+  requestAnimationFrame(() => menu.classList.add('show'));
+  const onClick = (q: string, fn: (b: HTMLElement) => void) => menu.querySelectorAll<HTMLElement>(q).forEach((b) => b.addEventListener('click', () => {
     audio.start(); audio.uiClick();
+    fn(b);
+  }));
+  onClick('.world-pick', (b) => {
+    selected = WORLDS.find((w) => w.id === b.dataset.id) ?? WORLDS[0];
+    updateMenu(menu, state());
+  });
+  onClick('.mode', (b) => {
+    relax = b.dataset.mode === 'relax';
+    updateMenu(menu, state());
+  });
+  onClick('.book-open', async () => {
+    const def = selected;
     const view: BookView = new BookView(ui, { worldTitle: def.title, accent: def.accent, book: await loadBook(def.id) }, {
-      // back to the menu, so the card's count and the requests follow a cleared book
-      onClose: () => { view.destroy(); showMenu(false); },
+      // read the books again, so the count follows a cleared book
+      onClose: async () => { view.destroy(); books = await loadProgress(); updateMenu(menu, state()); },
       onClear: async () => { await clearBook(def.id); return loadBook(def.id); },
     });
-  }));
-  menu.querySelectorAll<HTMLButtonElement>('.world-card').forEach((b) => b.addEventListener('click', () => {
-    selected = WORLDS.find((w) => w.id === b.dataset.id) ?? WORLDS[0];
-    audio.start(); audio.uiClick();
-    showMenu(false);
-  }));
-  menu.querySelectorAll<HTMLButtonElement>('.mode').forEach((b) => b.addEventListener('click', () => {
-    relax = b.dataset.mode === 'relax';
-    audio.start(); audio.uiClick();
-    menu.querySelectorAll('.mode').forEach((m) => m.classList.toggle('on', m === b));
-  }));
-  (menu.querySelector('#mouseMode') as HTMLInputElement).addEventListener('change', (e) => {
-    input.mode = (e.target as HTMLInputElement).checked ? 'lock' : 'drag';
-    localStorage.setItem('ride.mouse', input.mode);
   });
-  menu.querySelector('.lb-open')!.addEventListener('click', () => {
-    audio.start(); audio.uiClick();
-    openPanel(ui, WORLDS, selected);
-  });
-  menu.querySelector('.start')!.addEventListener('click', () => {
-    audio.start(); audio.uiClick();
-    startRide(selected);
-  });
+  onClick('.lb-open', () => openPanel(ui, WORLDS, selected));
+  onClick('.start', () => startRide(selected));
 }
 
-function startRide(def: WorldDef) {
+async function startRide(def: WorldDef) {
+  const requests = currentRequests(await loadBook(def.id));
   ui.innerHTML = '';
-  const loading = loadingElement(def, relax);
+  const loading = loadingElement({ def, relax, touch: input.isTouch, requests });
   ui.appendChild(loading);
   requestAnimationFrame(() => requestAnimationFrame(async () => {
     const lowDetail = navigator.hardwareConcurrency ? navigator.hardwareConcurrency <= 4 : false;

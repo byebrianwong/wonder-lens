@@ -21,7 +21,6 @@ export class Hud {
   private toasts: HTMLElement;
   private zoomFill: HTMLElement;
   private progressFill: HTMLElement;
-  private hintEl: HTMLElement;
   private throwCd: HTMLElement;
   private callCd: HTMLElement;
   private reticle: HTMLElement;
@@ -47,6 +46,7 @@ export class Hud {
   onThrow: (() => void) | null = null;
   onCall: (() => void) | null = null;
   onZoom: ((delta: number) => void) | null = null;
+  onPause: (() => void) | null = null;
   constructor(parent: HTMLElement, worldTitle: string, itemName: string, callName: string, accent: string, touch = false) {
     this.root = el('div', 'hud', parent);
     this.root.style.setProperty('--accent', accent);
@@ -60,7 +60,10 @@ export class Hud {
     this.titleEl = el('div', 'world-title', left, worldTitle);
     this.captionEl = el('div', 'caption', left);
     const right = el('div', 'hud-top-right', top);
-    this.filmEl = el('div', 'film', right);
+    const row = el('div', 'hud-top-row', right);
+    this.filmEl = el('div', 'film', row);
+    const pause = el('button', 'pause-btn', row, '<span class="pause-icon"></span><span class="pause-label">Pause</span><kbd>Esc</kbd>');
+    pause.setAttribute('aria-label', 'Pause');
     this.requestsEl = el('div', 'hud-requests', right);
     this.toasts = el('div', 'toasts', this.root);
     this.centerMsg = el('div', 'center-msg', this.root);
@@ -70,9 +73,9 @@ export class Hud {
     this.zoomFill = zoom.querySelector('.zoom-fill') as HTMLElement;
     this.cards = el('div', 'cards', this.root);
     const bottom = el('div', 'hud-bottom', this.root);
-    this.hintEl = el('div', 'hints', bottom, `
+    el('div', 'hints', bottom, `
       <span><kbd>Mouse</kbd> look</span><span><kbd>Click</kbd> / <kbd>Space</kbd> photo</span>
-      <span><kbd>Wheel</kbd> / <kbd>Z</kbd> zoom</span><span><kbd>E</kbd> throw ${itemName}</span><span><kbd>Q</kbd> ${callName}</span><span><kbd>Shift</kbd> faster</span><span><kbd>Esc</kbd> menu</span>`);
+      <span><kbd>Wheel</kbd> / <kbd>Z</kbd> zoom</span><span><kbd>E</kbd> throw ${itemName}</span><span><kbd>Q</kbd> ${callName}</span><span><kbd>Shift</kbd> faster</span>`);
     const tools = el('div', 'tools', bottom);
     this.throwCd = el('div', 'tool', tools, `<div class="tool-fill"></div><span class="tool-key">E</span><span class="tool-name">${itemName}</span>`);
     this.callCd = el('div', 'tool', tools, `<div class="tool-fill"></div><span class="tool-key">Q</span><span class="tool-name">${callName}</span>`);
@@ -83,6 +86,7 @@ export class Hud {
     };
     act(this.throwCd, () => this.onThrow?.());
     act(this.callCd, () => this.onCall?.());
+    act(pause, () => this.onPause?.());
     if (touch) {
       this.root.classList.add('touch');
       const shutter = el('button', 'shutter', this.root, '<i></i>');
@@ -192,10 +196,11 @@ export class Hud {
     }
     if (this.hintTimer > 0) {
       this.hintTimer -= dt;
-      if (this.hintTimer <= 0) this.hintEl.classList.add('fade');
+      if (this.hintTimer <= 0) this.root.classList.add('settled');
     }
   }
-  showHints() { this.hintEl.classList.remove('fade'); this.hintTimer = 8; }
+  /** Show the key hints again, and the pause button at full strength on a relax ride, for a few seconds. */
+  showHints() { this.root.classList.remove('settled'); this.hintTimer = 8; }
 
   /** The ride's photo requests, small under the film counter. `who` is the character asking. */
   setRequests(who: string, items: Array<{ title: string; detail: string; done?: boolean }>) {
