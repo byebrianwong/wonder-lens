@@ -31,11 +31,18 @@ const SCENES: Record<SetId, SetModule> = {
 };
 
 /** Every scene's light, in ride order, keyed by z. */
-const ALL_LIGHTS: ZLightKey[] = SET_ORDER.flatMap((id) => SCENES[id].lights).sort((a, b) => b.z - a.z);
+/**
+ * Contact shading per scene (see engine/Atmosphere.ts): the soft darkening where walls meet floors and things stand on
+ * the ground. Strong in the built sets, light on the snow and under water, where the picture is mostly open. The grain
+ * follows the brightness, so the shaded corners stay clean. A light key can ask for its own amounts.
+ */
+const CONTACT: Record<SetId, number> = { hotel: 0.85, mendls: 0.8, ski: 0.55, fox: 0.85, moonrise: 0.85, asteroid: 0.75, isle: 0.75, aquatic: 0.6, finale: 0.85 };
+const lightsOf = (id: SetId): ZLightKey[] => SCENES[id].lights.map((k) => ({ ao: CONTACT[id], fineGrain: 1, ...k }));
+const ALL_LIGHTS: ZLightKey[] = SET_ORDER.flatMap(lightsOf).sort((a, b) => b.z - a.z);
 
 /** A few of the ride's lights, keyed 0..1, for the dev character gallery: one from each scene. */
 export const LIGHT_KEYS: LightKey[] = SET_ORDER.map((id, i) => {
-  const k = SCENES[id].lights[Math.min(1, SCENES[id].lights.length - 1)];
+  const lights = lightsOf(id), k = lights[Math.min(1, lights.length - 1)];
   const { z: _z, ...rest } = k;
   return { ...rest, u: i / (SET_ORDER.length - 1) };
 });
@@ -149,6 +156,7 @@ function build(ctx: WorldContext): BuiltWorld {
   };
 
   const world: BuiltWorld = {
+    aoNear: 4,
     scene, curve, speed: 12, vehicle, cameraAnchor, subjects, occluders, sky, sun, hemi, lighting,
     get waterLevel() { return current.water; },
     groundHeight: (x, z) => current.floor(x, z),

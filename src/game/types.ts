@@ -88,6 +88,8 @@ export interface BuiltWorld {
   waterLevel: number;
   /** Optional: how much of the mist, cloud and contact shading to show (1 = all), for a world that washes the screen out. */
   readonly airFade?: number;
+  /** Optional: contact shading fades out nearer to the eye than this many metres (the rider's own vehicle). */
+  readonly aoNear?: number;
   /** Optional: where the volumetric cloud layer lies, for lighting keys that set `cloudLayer`. */
   cloudLayer?: import('../engine/Atmosphere').CloudLayer;
   makeProjectile(): THREE.Object3D;

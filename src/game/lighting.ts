@@ -51,7 +51,7 @@ export function makeLighting(keys: LightKey[]) {
  * Writes a lighting state into a scene's sky, fog and lights and into the renderer's post effects.
  * `focus` is the point the sun's shadow camera follows (the rider's position in the game).
  */
-export function applyLighting(L: LightingState, w: Pick<BuiltWorld, 'sky' | 'scene' | 'sun' | 'hemi' | 'cloudLayer' | 'airFade'>, r: Renderer, focus: THREE.Vector3) {
+export function applyLighting(L: LightingState, w: Pick<BuiltWorld, 'sky' | 'scene' | 'sun' | 'hemi' | 'cloudLayer' | 'airFade' | 'aoNear'>, r: Renderer, focus: THREE.Vector3) {
   const sky = w.sky.uniforms;
   sky.topColor.value.copy(L.skyTop); sky.midColor.value.copy(L.skyMid); sky.bottomColor.value.copy(L.skyBottom);
   sky.sunDir.value.copy(L.sunDir).normalize(); sky.sunColor.value.copy(L.sunColor);
@@ -75,7 +75,7 @@ export function applyLighting(L: LightingState, w: Pick<BuiltWorld, 'sky' | 'sce
   r.grade.uniforms.fineGrain.value = L.fineGrain; r.grade.uniforms.contrast.value = L.contrast;
   const air = r.fx.air;
   air.sun = w.sun; air.layer = w.cloudLayer ?? null;
-  air.ao = L.ao; air.mist = L.mist; air.mistTop = L.mistTop; air.cloud = L.cloudLayer;
+  air.ao = L.ao; air.aoNear = w.aoNear ?? 0; air.mist = L.mist; air.mistTop = L.mistTop; air.cloud = L.cloudLayer;
   r.fx.uniforms.uAirFade.value = w.airFade ?? 1;
   // mist and cloud scatter the sun or moon towards the eye, and fill their shade with the sky's own colour
   (r.fx.uniforms.uAirSun.value as THREE.Color).copy(L.sunColor).multiplyScalar(L.sunIntensity * 0.085);
