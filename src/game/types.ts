@@ -3,6 +3,7 @@ import type { AmbienceProfile, AudioEngine, EnvLevels } from '../engine/Audio';
 import type { Sky } from '../engine/Sky';
 import type { Subject } from './Subject';
 import type { Chain } from './Chains';
+import type { Kit } from '../engine/Models';
 
 export interface RideState {
   /** progress 0..1 along the path */
@@ -176,6 +177,8 @@ export interface WorldDef {
    * across the picture, as a CSS object-position: a narrow window crops the picture around it.
    */
   cover?: { src: string; focus: string };
+  /** Blender model kits the world uses (src/engine/Models.ts); load them before calling `build` */
+  models?: readonly Kit[];
   build(ctx: WorldContext): BuiltWorld;
 }
 

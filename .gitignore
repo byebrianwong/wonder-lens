@@ -27,3 +27,8 @@ dist-ssr
 storybook-static/
 .env*.local
 .vercel
+
+# Blender scripts: copies saved with --blend, and Python caches
+scripts/blender/*.blend
+scripts/blender/*.blend1
+__pycache__

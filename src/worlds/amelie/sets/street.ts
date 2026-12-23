@@ -5,7 +5,7 @@ import { TAU, clamp, smoothstep } from '../../../engine/math';
 import { SETS, Y } from '../layout';
 import { ribbon, shadows, subCurve, wallStrip, type BuiltSet, type SetContext, optimize } from '../common';
 import { BAY, GROUND, STOREY, chimneyStacks, mansardRoof, parisBuilding, streetPalette, tiled, zincMat, corniceMat, facadeMaterial, plasterMat } from '../buildings';
-import { bistroChair, bistroTable, bollards, enamelLamp, morrisColumn, parisLamps, produceStand, toonE } from '../props';
+import { bollards, enamelLamp, morrisColumn, parisLamps, produceStand, terrace, toonE } from '../props';
 import { awning, boards, cobbles, css, lettering, panelling, pavement, PAL, burlap, wallAd } from '../textures';
 import { lightShaft } from '../lens';
 
@@ -202,12 +202,7 @@ export function buildStreet(ctx: SetContext): BuiltSet & { grocer: { front: THRE
     const mc = morrisColumn(); mc.position.copy(p); mc.scale.setScalar(0.85); decor.add(mc);
   }
   // café tables outside the brasserie on the right
-  for (let i = 0; i < 4; i++) {
-    const z = -84 - i * 3.2;
-    const p = road.side(z, 5.1, 0.16);
-    const t = bistroTable(); t.position.copy(p); decor.add(t);
-    for (const s of [-1, 1]) { const c = bistroChair(); c.position.copy(p).add(new THREE.Vector3(0, 0, s * 0.75)); c.rotation.y = s > 0 ? Math.PI : 0; decor.add(c); }
-  }
+  decor.add(terrace([0, 1, 2, 3].map((i) => road.side(-84 - i * 3.2, 5.1, 0.16).clone())));
   // flower buckets outside the florist
   {
     const fl: Placement[] = [], bk: Placement[] = [];

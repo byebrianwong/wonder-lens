@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { box, cyl, glow, instanced, mesh, toon, type Placement } from '../../engine/Builders';
 import { charToon, repeatUV } from '../../engine/Paint';
+import { placeModel } from '../../engine/Models';
 import { Rng, TAU, lerp } from '../../engine/math';
 import { css, crateWood, fruitSkin, PAL, chalkSign } from './textures';
 import { Painter } from '../../engine/Paint';
@@ -48,25 +49,17 @@ export function bollards(placements: Placement[]) {
   return m;
 }
 
-/** A bistro table with a round marble top on a cast-iron foot. Origin at the floor. */
-export function bistroTable(s = 1) {
-  const g = new THREE.Group();
-  const marble = toonE(0xeee6d6, 0.12), iron = toonE(0x2a2622, 0.05);
-  g.add(cyl(0.36 * s, 0.36 * s, 0.04 * s, marble, 0, 0.74 * s, 0, 16));
-  g.add(cyl(0.03 * s, 0.04 * s, 0.7 * s, iron, 0, 0.37 * s, 0, 6));
-  g.add(cyl(0.22 * s, 0.26 * s, 0.04 * s, iron, 0, 0.02 * s, 0, 10));
-  return g;
-}
+/** Bistro tables with round marble tops on cast-iron feet, 0.74 high. */
+export const bistroTables = (at: Placement[]) => placeModel('table_bistro', { top: 0xeee6d6, band: 0xc89a48, iron: 0x2a2622 }, at, { self: 0.1, receiveShadow: true });
 
-/** A woven bistro chair (red and cream rattan), facing +z. Origin at the floor. */
-export function bistroChair(s = 1, seat?: THREE.Material) {
+/** Bentwood bistro chairs with woven seats, facing +z. */
+export const bistroChairs = (at: Placement[]) => placeModel('chair_bistro', { frame: 0x8a5a30, seat: 0xb8382c, trim: 0xe8d8b0 }, at, { self: 0.12 });
+
+/** Tables on a pavement, each with a chair on either side along z. */
+export function terrace(spots: THREE.Vector3[], gap = 0.68) {
   const g = new THREE.Group();
-  const cane = toonE(0x8a5a30, 0.1);
-  const weave = seat ?? toonE(0xb8382c, 0.15);
-  g.add(box(0.42 * s, 0.05 * s, 0.42 * s, weave, 0, 0.45 * s, 0));
-  const back = box(0.42 * s, 0.32 * s, 0.04 * s, weave, 0, 0.72 * s, -0.2 * s); back.rotation.x = -0.12; g.add(back);
-  for (const x of [-0.19, 0.19]) for (const z of [-0.19, 0.19]) g.add(cyl(0.016 * s, 0.016 * s, 0.45 * s, cane, x * s, 0.22 * s, z * s, 5));
-  for (const x of [-0.19, 0.19]) g.add(cyl(0.016 * s, 0.016 * s, 0.5 * s, cane, x * s, 0.7 * s, -0.21 * s, 5));
+  g.add(bistroTables(spots.map((p, i) => ({ x: p.x, y: p.y, z: p.z, scale: 1, rot: i }))));
+  g.add(bistroChairs(spots.flatMap((p) => [-1, 1].map((s) => ({ x: p.x, y: p.y, z: p.z + s * gap, scale: 1, rot: s > 0 ? Math.PI : 0 })))));
   return g;
 }
 

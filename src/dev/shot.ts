@@ -7,6 +7,7 @@ import { Ride } from '../game/Ride';
 import { applyLighting, emptyLightingState } from '../game/lighting';
 import { WORLDS } from '../worlds';
 import { captionIndexAtZ, makeCurve } from '../worlds/anderson/layout';
+import { loadModels } from '../engine/Models';
 
 /*
  * Dev-only snapshot page: open /shot.html while the dev server runs. It builds a world, parks the ride at one
@@ -28,6 +29,7 @@ const renderer = new Renderer(canvas, { size: { width: W, height: H }, pixelRati
 const def = WORLDS.find((w) => w.id === (q.get('w') ?? 'anderson'))!;
 const rig = new CameraRig(+(q.get('fov') ?? def.fov), renderer.aspect);
 const audio = new AudioEngine();
+await loadModels(def.models ?? []);
 const t0 = performance.now();
 let focusCaption = q.has('beat') ? +q.get('beat')! : undefined;
 if (def.id === 'anderson' && focusCaption === undefined && q.get('all') !== '1') {
@@ -68,7 +70,7 @@ const run = (q: URLSearchParams) => {
   for (let i = 0; i < steps; i++) step(q);
 };
 /** Dev helper: which parts of the picture cost draw calls (by photo subject where there is one, else by place in the tree). */
-(window as unknown as { __calls: unknown }).__calls = () => {
+(window as unknown as { __calls: unknown }).__calls = (sortBy: "calls" | "tris" = "calls") => {
   const owner = new Map<THREE.Object3D, string>();
   for (const s of world.subjects) owner.set(s.group, s.id);
   const frustum = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(rig.camera.projectionMatrix, rig.camera.matrixWorldInverse));
@@ -85,7 +87,7 @@ const run = (q: URLSearchParams) => {
     r.tris += (m.geometry.index?.count ?? m.geometry.attributes.position?.count ?? 0) / 3 * ((m as THREE.InstancedMesh).isInstancedMesh ? (m as THREE.InstancedMesh).count : 1);
     rows.set(key, r);
   });
-  return [...rows].sort((a, b) => b[1].calls - a[1].calls).slice(0, 40).map(([k, r]) => `${r.calls} calls (${r.shadow} cast) ${Math.round(r.tris)} tris  ${k}`);
+  return [...rows].sort((a, b) => (sortBy === "tris" ? b[1].tris - a[1].tris : b[1].calls - a[1].calls)).slice(0, 40).map(([k, r]) => `${r.calls} calls (${r.shadow} cast) ${Math.round(r.tris)} tris  ${k}`);
 };
 const step = (q: URLSearchParams) => {
   const free = q.get('cam');
