@@ -134,6 +134,7 @@ export function makeAlienPuppet(seed = 7): Alien {
     hip.push(hp); knee.push(kn);
   }
   puppet.traverse((o) => { if ((o as THREE.Mesh).isMesh && !o.userData.outline) o.castShadow = true; });
+  skinFigure(group, [puppet, pelvis, spine, neck, head, ...shoulder, ...elbow, ...hip, ...knee]);
 
   // ----- motion: poses blended a frame at a time on twos -----
   const sm = new StopMotion(12, seed);

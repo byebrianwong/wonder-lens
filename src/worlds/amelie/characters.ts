@@ -605,7 +605,7 @@ export function makeRiders() {
   nino.group.position.set(0, 0, -0.1); ame.group.position.set(0, 0.04, -0.62);
   sway.add(nino.group, ame.group);
   for (const a of [nino, ame]) { for (let i = 0; i < 2; i++) { a.hip[i].rotation.x = -1.35; a.hip[i].rotation.z = (i ? 1 : -1) * 0.25; a.knee[i].rotation.x = 1.3; } }
-  skinPeople(sway, [nino, ame], [bike.bars, bike.frontWheel, bike.rearWheel]);
+  skinPeople(sway, [nino, ame]);
   const beat = new Beat(3.4);
   const c: Character & { lean(): void; bike: typeof bike } = {
     group: g, lookTarget: null, bike,

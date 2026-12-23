@@ -67,6 +67,26 @@ const run = (q: URLSearchParams) => {
   const steps = Math.max(1, Math.round(settle / STEP));
   for (let i = 0; i < steps; i++) step(q);
 };
+/** Dev helper: which parts of the picture cost draw calls (by photo subject where there is one, else by place in the tree). */
+(window as unknown as { __calls: unknown }).__calls = () => {
+  const owner = new Map<THREE.Object3D, string>();
+  for (const s of world.subjects) owner.set(s.group, s.id);
+  const frustum = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(rig.camera.projectionMatrix, rig.camera.matrixWorldInverse));
+  const rows = new Map<string, { calls: number; shadow: number; tris: number }>();
+  world.scene.traverseVisible((o) => {
+    const m = o as THREE.Mesh;
+    if (!(m.isMesh || (o as THREE.Points).isPoints || (o as THREE.Sprite).isSprite) || !m.layers.test(rig.camera.layers)) return;
+    if (m.frustumCulled && !frustum.intersectsObject(m)) return;
+    let name = '', path: string[] = [];
+    for (let p: THREE.Object3D | null = o; p && p !== world.scene; p = p.parent) { if (owner.has(p)) { name = owner.get(p)!; break; } path.unshift(p.name || String(p.parent?.children.indexOf(p))); }
+    const key = name || path.slice(0, 4).join('/');
+    const r = rows.get(key) ?? { calls: 0, shadow: 0, tris: 0 };
+    r.calls++; if (m.castShadow) r.shadow++;
+    r.tris += (m.geometry.index?.count ?? m.geometry.attributes.position?.count ?? 0) / 3 * ((m as THREE.InstancedMesh).isInstancedMesh ? (m as THREE.InstancedMesh).count : 1);
+    rows.set(key, r);
+  });
+  return [...rows].sort((a, b) => b[1].calls - a[1].calls).slice(0, 40).map(([k, r]) => `${r.calls} calls (${r.shadow} cast) ${Math.round(r.tris)} tris  ${k}`);
+};
 const step = (q: URLSearchParams) => {
   const free = q.get('cam');
   t += STEP;

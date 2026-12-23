@@ -9,6 +9,7 @@ import { BAY, STOREY, facadeMaterial, zincMat } from '../buildings';
 import { parisLamps, toonE, bench } from '../props';
 import { css, PAL } from '../textures';
 import { BUTTE, CITY_Y, SQUARE, STEPS, butteHeight } from './rooftops';
+import { skinFigure } from '../../../engine/Skin';
 
 /*
  * Down the great steps below the Sacré-Cœur at blue hour. Amélie's blue chalk arrows point the way down,
@@ -134,15 +135,14 @@ export function makeCarousel(rng: Rng): Carousel {
   // horses on brass poles, in two rings, rising and falling as it turns
   const horses: { g: THREE.Group; phase: number; base: number }[] = [];
   const poleM = charToon({ color: 0xe8c878, rim: 0.7, emissive: new THREE.Color(0x3a2a10) });
-  const horseTex = [0, 1, 2, 3].map((i) => horseTexture(311 + i));
+  const horseMats = [0, 1, 2, 3].map((i) => new THREE.MeshLambertMaterial({ map: horseTexture(311 + i), alphaTest: 0.5, side: THREE.DoubleSide, emissive: 0x2a2010 }));
   for (const [ring, n, yBase, h] of [[R - 1.4, 14, 1.0, 4.6], [R - 3.6, 10, 1.0, 4.6], [R * 0.62 - 1.2, 9, 5.85, 3.0]] as const) {
     for (let i = 0; i < n; i++) {
       const a = (i / n) * TAU + ring;
       const pole = mesh(new THREE.CylinderGeometry(0.06, 0.06, h, 6), poleM, Math.cos(a) * ring, yBase + h / 2, Math.sin(a) * ring);
       spin.add(pole);
       const hg = new THREE.Group(); hg.position.set(Math.cos(a) * ring, yBase + 1.4, Math.sin(a) * ring); hg.rotation.y = -a; spin.add(hg);
-      const m = new THREE.MeshLambertMaterial({ map: horseTex[(i + Math.round(ring)) % horseTex.length], alphaTest: 0.5, side: THREE.DoubleSide, emissive: 0x2a2010 });
-      const card = mesh(new THREE.PlaneGeometry(2.3, 1.7), m, 0, 0, 0); card.rotation.y = Math.PI / 2; hg.add(card);
+      const card = mesh(new THREE.PlaneGeometry(2.3, 1.7), horseMats[(i + Math.round(ring)) % horseMats.length], 0, 0, 0); card.rotation.y = Math.PI / 2; hg.add(card);
       // a body inside the card so it has some thickness from the front
       const body = mesh(new THREE.CapsuleGeometry(0.28, 1.0, 4, 8), cream, 0, 0.05, 0); body.rotation.x = Math.PI / 2; hg.add(body);
       horses.push({ g: hg, phase: rng.range(0, TAU), base: yBase + 1.4 });
@@ -150,6 +150,7 @@ export function makeCarousel(rng: Rng): Carousel {
   }
   g.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.castShadow = true; });
   bulbs.castShadow = false;
+  skinFigure(g, [spin, ...horses.map((h) => h.g)], { reach: 1 });
   let lit = 0.35, speed = 0.22, boost = 0;
   const c: Carousel = {
     group: g,
