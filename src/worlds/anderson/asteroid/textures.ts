@@ -472,14 +472,6 @@ export function bunting() {
   return p.texture({ repeat: [1, 1] });
 }
 
-/** Painted ridged skin for cacti (pale grooves the instance colour tints). */
-export function cactusRibs() {
-  const p = new Painter(128, 64, 451).fill('#e8ece4');
-  for (let x = 0; x < 128; x += 16) { p.g.fillStyle = '#a8b4a4'; p.g.fillRect(x, 0, 4, 64); p.g.fillStyle = '#ffffff'; p.g.fillRect(x + 7, 0, 2, 64); }
-  const t = p.texture({ repeat: [4, 2] });
-  return t;
-}
-
 /** A pastel mushroom cloud, painted on a cut-out flat: billowing cap, ringed stem, soft pinks and peach. */
 export function mushroomCloud() {
   const W = 512, H = 640;

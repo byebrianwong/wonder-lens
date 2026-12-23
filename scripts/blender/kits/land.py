@@ -81,6 +81,9 @@ def rocks():
     for name, seed, size, near, far, more in shapes:
         rock(name, seed, size, near, **more)
         rock(f'{name}@1', seed, size, far, **more)
+        if name != 'slab_a':
+            rock(f'{name}_snow', seed, size, near, snow=True, **more)
+            rock(f'{name}_snow@1', seed, size, far, snow=True, **more)
 
 
 def build():

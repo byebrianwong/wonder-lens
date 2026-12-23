@@ -43,6 +43,7 @@ const LOOKS: Record<string, Record<string, Look>> = {
   land: {
     ...Object.fromEntries(['boulder_a', 'boulder_b', 'boulder_c', 'slab_a', 'crag_a'].map((n) => [n, { rock: 0xa89a88 }])),
     ...Object.fromEntries(['saguaro_a', 'saguaro_b', 'saguaro_c', 'barrel_cactus'].map((n) => [n, { green: 0x4a8a5a, flower: 0xf8e8c0 }])),
+    ...Object.fromEntries(['boulder_a_snow', 'boulder_b_snow', 'boulder_c_snow', 'crag_a_snow'].map((n) => [n, { rock: 0x9890ae, snow: 0xf8f6fc }])),
     log: { bark: 0x7a5a40, cut: 0xd8b488 },
   },
 };

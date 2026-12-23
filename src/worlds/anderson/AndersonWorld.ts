@@ -297,6 +297,7 @@ export const AndersonWorld: WorldDef = {
   accent: '#f2a8bc',
   accent2: '#b93a4c',
   fov: 58,
+  models: ['home', 'land'],
   build,
 };
 

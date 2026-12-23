@@ -348,10 +348,11 @@ def shade(ob, floor=True, reach=0.4, dark=0.42, edge=0.1, rays=48):
     bm.free()
 
 
-def rock(name, seed, size, faces, lumps=1.0, flat=0.35, crease=0.5, slot='rock', floor=True, dark=0.45, ledges=0.0):
+def rock(name, seed, size, faces, lumps=1.0, flat=0.35, crease=0.5, slot='rock', floor=True, dark=0.45, ledges=0.0, snow=False):
     """
     A boulder: a dense ball pushed about by layered noise, cut by a few random planes so it has faces and edges, then
-    reduced to `faces` triangles, which keeps the outline and drops the rest.
+    reduced to `faces` triangles, which keeps the outline and drops the rest. With `snow`, whatever faces up is swollen a
+    little and put in a `snow` slot.
     """
     rng = random.Random(seed)
     bm = bmesh.new()
@@ -381,6 +382,13 @@ def rock(name, seed, size, faces, lumps=1.0, flat=0.35, crease=0.5, slot='rock',
     cut = low + (max(v.co.y for v in bm.verts) - low) * flat
     for v in bm.verts:
         v.co.y = max(-0.06 * size[1], v.co.y - cut)
+    if snow:
+        # it lies thick on the tops and in the hollows, and thins out where the rock turns steep
+        bm.normal_update()
+        top = max(v.co.y for v in bm.verts)
+        lift = [(v, v.normal.y + 0.25 * noise.noise(v.co * 5 + off)) for v in bm.verts]
+        for v, up in lift:
+            v.co.y += 0.09 * size[1] * min(1, max(0, (up - 0.5) / 0.3)) * min(1, v.co.y / top * 2)
     mesh = bpy.data.meshes.new(name)
     bm.to_mesh(mesh)
     bm.free()
@@ -391,8 +399,12 @@ def rock(name, seed, size, faces, lumps=1.0, flat=0.35, crease=0.5, slot='rock',
     dec.ratio = faces / len(mesh.polygons)
     bpy.ops.object.modifier_apply(modifier='d')
     mesh.materials.append(bpy.data.materials.get(slot) or bpy.data.materials.new(slot))
+    if snow:
+        mesh.materials.append(bpy.data.materials.get('snow') or bpy.data.materials.new('snow'))
     for p in mesh.polygons:
         p.use_smooth = True
+        if snow and p.normal.y > 0.6 and p.center.y > size[1] * 0.12:
+            p.material_index = 1
     mesh.set_sharp_from_angle(angle=math.radians(34))
     shade(ob, floor=floor, reach=max(size) * 0.9, dark=dark, edge=0.16, rays=64)
     return ob
