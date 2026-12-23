@@ -88,6 +88,8 @@ export const Touch: Story = {
   ...hud((h) => h.tagSubject(subjects.kiki), { touch: true }),
   parameters: { chromatic: { modes: { phone: VIEWPORTS.phone } } },
 };
+/** Chromatic adds a story's modes to the file's, so the desktop and portrait ones have to be switched off. */
+const landscapeOnly = { chromatic: { modes: { ...LANDSCAPE, desktop: { disable: true }, phone: { disable: true } } } };
 /** A phone on its side: shutter and tools under the right thumb, zoom under the left, and the middle clear. */
 export const TouchLandscape: Story = {
   ...hud((h) => {
@@ -98,7 +100,7 @@ export const TouchLandscape: Story = {
     h.tagSubject(subjects.totoro, 'The big roar');
     h.setToolHints(true, true);
   }, { touch: true }),
-  parameters: { chromatic: { modes: LANDSCAPE } },
+  parameters: landscapeOnly,
 };
 /** The same phone just after a shot, with everything that can be on screen at once. */
 export const TouchLandscapePhoto: Story = {
@@ -114,5 +116,5 @@ export const TouchLandscapePhoto: Story = {
     h.toast('<b>New in your photo book:</b> Totoro', 'discover');
     h.toast('<b>Request done:</b> Haku · a first photo', 'request');
   }, { touch: true }),
-  parameters: { chromatic: { modes: LANDSCAPE } },
+  parameters: landscapeOnly,
 };
