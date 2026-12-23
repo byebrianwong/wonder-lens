@@ -186,6 +186,50 @@ class Model:
             bmesh.ops.reverse_faces(bm, faces=[g for g in both['geom'] if isinstance(g, bmesh.types.BMFace)])
         self._add(bm, slot)
 
+    def cushion(self, slot, size, at=(0, 0, 0), crown=0.12, square=5, n=8, rot=None):
+        """A stuffed cushion: a rounded box whose faces swell in the middle. `crown` is how much, as a part of its height."""
+        k = self.seg(n, 3)
+        bm = bmesh.new()
+        bmesh.ops.create_cube(bm, size=2)
+        for axis in range(3):
+            cuts = k if axis != 1 else max(2, k // 3)
+            for i in range(1, cuts):
+                co, no = Vector(), Vector()
+                co[axis], no[axis] = i / cuts * 2 - 1, 1
+                bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], plane_co=co, plane_no=no)
+        for v in bm.verts:
+            p = v.co
+            r = (abs(p.x) ** square + abs(p.y) ** square + abs(p.z) ** square) ** (1 / square)
+            big = max(abs(p.x), abs(p.y), abs(p.z))
+            q = p * (big / r)
+            swell = 1 + crown * 2 * (1 - q.x * q.x) * (1 - q.z * q.z)
+            v.co = Vector((q.x * size[0] / 2, q.y * swell * size[1] / 2, q.z * size[2] / 2))
+        self._add(bm, slot, Matrix.Translation(at) @ (rot.to_matrix().to_4x4() if rot else Matrix.Identity(4)))
+
+    def ribbed(self, slot, pts, radius, ribs=12, depth=0.16, per=5):
+        """A ribbed stalk through the points; `radius(t)` runs from its foot (0) to its tip (1)."""
+        dense = smooth_path(pts, 12)
+        rows = max(4, int(round(per * (len(pts) - 1) * self.q)))
+        # even steps up the stalk, then closer ones over the round tip
+        stops = [k / rows * 0.88 for k in range(rows + 1)] + ([0.92, 0.955, 0.98, 0.993, 1] if self.q > 0.8 else [0.94, 0.98, 1])
+        path = [dense[int(t * (len(dense) - 1))].lerp(dense[min(int(t * (len(dense) - 1)) + 1, len(dense) - 1)], t * (len(dense) - 1) % 1) for t in stops]
+        n = ribs * (4 if self.q > 0.8 else 2)
+        bm = bmesh.new()
+        rings = []
+        side = None
+        for i, p in enumerate(path):
+            t = (path[min(i + 1, len(path) - 1)] - path[max(i - 1, 0)]).normalized()
+            side = t.orthogonal().normalized() if side is None else (side - t * side.dot(t)).normalized()
+            other = t.cross(side)
+            r = radius(stops[i])
+            rings.append([bm.verts.new(p + (side * math.cos(k / n * TAU) + other * math.sin(k / n * TAU)) * r * (1 - depth * (0.5 - 0.5 * math.cos(k / n * TAU * ribs)))) for k in range(n)])
+        for lo, hi in zip(rings, rings[1:]):
+            for k in range(n):
+                j = (k + 1) % n
+                bm.faces.new((lo[k], lo[j], hi[j], hi[k]))
+        bm.faces.new(rings[-1])
+        self._add(bm, slot)
+
     def mesh(self, slot, bm):
         """Any bmesh made by hand."""
         self._add(bm, slot)
@@ -228,6 +272,14 @@ class Model:
         shade(ob, floor=floor, reach=reach, dark=dark, edge=edge, rays=rays)
         self.object = ob
         return ob
+
+
+def both(name, make, far=0.42, **finish):
+    """The model close up, and a simpler one (`name@1`) for copies that are further away."""
+    for i, q in enumerate((1.0, far)):
+        m = Model(name if i == 0 else f'{name}@1', q)
+        make(m)
+        m.finish(**finish)
 
 
 def hemisphere(n, seed=5):

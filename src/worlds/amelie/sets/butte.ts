@@ -6,7 +6,7 @@ import { Rng, TAU, clamp, lerp } from '../../../engine/math';
 import { SETS, Y } from '../layout';
 import { optimize, type BuiltSet, type SetContext } from '../common';
 import { BAY, STOREY, facadeMaterial, zincMat } from '../buildings';
-import { parisLamps, toonE, bench } from '../props';
+import { parisLamps, toonE, benches } from '../props';
 import { css, PAL } from '../textures';
 import { BUTTE, CITY_Y, SQUARE, STEPS, butteHeight } from './rooftops';
 import { skinFigure } from '../../../engine/Skin';
@@ -235,7 +235,7 @@ export function buildButte(ctx: SetContext): Butte {
   {
     const sq = mesh(new THREE.CircleGeometry(SQUARE.r + 4, 48), new THREE.MeshLambertMaterial({ map: stepStone(309) }), SQUARE.x, SQUARE.y + 0.04, SQUARE.z);
     sq.rotation.x = -Math.PI / 2; (sq.material as THREE.MeshLambertMaterial).map!.repeat.set(8, 8); sq.receiveShadow = true; arch.add(sq);
-    for (const a of [0.6, 2.2, 3.6, 4.6]) { const b = bench(1.2); b.position.set(SQUARE.x + Math.cos(a) * (SQUARE.r - 4), SQUARE.y, SQUARE.z + Math.sin(a) * (SQUARE.r - 4)); b.rotation.y = -a - Math.PI / 2; decor.add(b); }
+    decor.add(benches([0.6, 2.2, 3.6, 4.6].map((a) => ({ x: SQUARE.x + Math.cos(a) * (SQUARE.r - 4), y: SQUARE.y, z: SQUARE.z + Math.sin(a) * (SQUARE.r - 4), scale: 1.2, rot: -a - Math.PI / 2 }))));
   }
   // trees in the gardens either side of the steps
   {

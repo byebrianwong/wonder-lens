@@ -1,13 +1,14 @@
 import * as THREE from 'three';
-import { box, cyl, glow, instanced, mesh, type Placement } from '../../../engine/Builders';
+import { box, cyl, glow, mesh, type Placement } from '../../../engine/Builders';
 import { boxUV, charToon, Painter } from '../../../engine/Paint';
 import { TAU, clamp, smoothstep } from '../../../engine/math';
 import { SETS, Y } from '../layout';
 import { ribbon, shadows, subCurve, wallStrip, type BuiltSet, type SetContext, optimize } from '../common';
 import { BAY, GROUND, STOREY, chimneyStacks, mansardRoof, parisBuilding, streetPalette, tiled, zincMat, corniceMat, facadeMaterial, plasterMat } from '../buildings';
-import { bollards, enamelLamp, morrisColumn, parisLamps, produceStand, terrace, toonE } from '../props';
+import { bollards, enamelLamp, morrisColumn, parisLamps, produceStand, terrace, toonE, tubTrees } from '../props';
 import { awning, boards, cobbles, css, lettering, panelling, pavement, PAL, burlap, wallAd } from '../textures';
 import { lightShaft } from '../lens';
+import { placeModel } from '../../../engine/Models';
 
 /** Width of the cobbled carriageway and where the facades stand, from the middle of the street. */
 const ROAD = 3.6, KERB = 3.95, FRONT = 6.3;
@@ -205,17 +206,15 @@ export function buildStreet(ctx: SetContext): BuiltSet & { grocer: { front: THRE
   decor.add(terrace([0, 1, 2, 3].map((i) => road.side(-84 - i * 3.2, 5.1, 0.16).clone())));
   // flower buckets outside the florist
   {
-    const fl: Placement[] = [], bk: Placement[] = [];
+    const colours = [0xe8304a, 0xf6d040, 0xf4f0f0, 0xe86a2a, 0xc04ad0, 0xf08aa0];
+    const buckets: Placement[][] = colours.map(() => []);
     for (let i = 0; i < 14; i++) {
-      const z = -30 - i * 0.7, side = -1;
-      const p = road.side(z, side * (5.4 + (i % 2) * 0.5), 0.16);
-      bk.push({ x: p.x, y: p.y, z: p.z, scale: 1, rot: 0 });
-      for (let k = 0; k < 8; k++) fl.push({ x: p.x + rng.range(-0.22, 0.22), y: p.y + 0.55 + rng.range(0, 0.35), z: p.z + rng.range(-0.22, 0.22), scale: rng.range(0.7, 1.2), rot: 0 });
+      const p = road.side(-30 - i * 0.7, -(5.4 + (i % 2) * 0.5), 0.16);
+      buckets[rng.int(0, colours.length - 1)].push({ x: p.x, y: p.y, z: p.z, scale: rng.range(1.6, 2.0), rot: rng.range(0, TAU) });
     }
-    const bucketG = new THREE.CylinderGeometry(0.24, 0.18, 0.5, 10); bucketG.translate(0, 0.25, 0);
-    decor.add(instanced(bucketG, toonE(0x8a8a80, 0.1), bk));
-    const blooms = instanced(new THREE.IcosahedronGeometry(0.11, 1), charToon({ color: 0xffffff, rim: 0.3 }), fl, (_i, c) => c.set(rng.pick([0xe8304a, 0xf6d040, 0xf4f0f0, 0xe86a2a, 0xc04ad0, 0xf08aa0])));
-    decor.add(blooms);
+    colours.forEach((bloom, i) => decor.add(placeModel('bucket_flowers', { metal: 0x9aa0a0, stem: 0x4a7a34, bloom }, buckets[i], { self: 0.12 })));
+    // clipped bay trees either side of the terrace
+    decor.add(tubTrees([-81.4, -96.4].map((z) => { const p = road.side(z, 5.6, 0.16); return { x: p.x, y: p.y, z: p.z, scale: 1.05, rot: 0.2 }; })));
   }
 
   // ---------- the giant green grocer ----------

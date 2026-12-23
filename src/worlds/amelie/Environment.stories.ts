@@ -1,4 +1,3 @@
-import * as THREE from 'three';
 import type { Meta } from '@storybook/html-vite';
 import { Rng } from '../../engine/math';
 import { asset, DEFAULT_ARGS, STAGE_ARG_TYPES, STAGE_PARAMETERS, type StageArgs } from '../../stories/stage';
@@ -6,7 +5,7 @@ import { buildMoped } from './moped';
 import { makeCarousel } from './sets/butte';
 import { eiffelTower, sacreCoeur } from './landmarks';
 import { parisBuilding, streetPalette } from './buildings';
-import { bench, morrisColumn, parisLamps, produceStand } from './props';
+import { benches, morrisColumn, parisLamps, produceStand } from './props';
 
 export default {
   title: 'Amelie/Buildings and props',
@@ -36,4 +35,4 @@ export const ParisBuildingDoor = asset(() => building(false), { yaw: -20 });
 export const ProduceStand = asset(() => produceStand(new Rng(91), { w: 11, d: 5.5, h: 3.2, tiers: 3, kinds: ['apple', 'orange', 'lemon', 'greenApple'], fruit: 0.36, prices: ['2,40 F', '3,10 F'] }), { pitch: 25 });
 export const MorrisColumn = asset(morrisColumn);
 export const StreetLamp = asset(() => parisLamps([{ x: 0, y: 0, z: 0, scale: 1, rot: 0 }]), { light: 'dusk' });
-export const Bench = asset(() => { const g = new THREE.Group(); g.add(bench()); return g; });
+export const Bench = asset(() => benches([{ x: 0, y: 0, z: 0, scale: 1, rot: 0 }]));

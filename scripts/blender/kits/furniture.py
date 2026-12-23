@@ -4,15 +4,7 @@ import random
 
 from mathutils import Euler, Vector
 
-from kit import TAU, Model, lerp, smooth_path
-
-
-def both(name, make, far=0.42, **finish):
-    """The model close up, and a simpler one (`name@1`) for anything that stays far from the road."""
-    for i, q in enumerate((1.0, far)):
-        m = Model(name if i == 0 else f'{name}@1', q)
-        make(m)
-        m.finish(**finish)
+from kit import TAU, both, lerp, smooth_path
 
 
 def chair_bistro(m):
