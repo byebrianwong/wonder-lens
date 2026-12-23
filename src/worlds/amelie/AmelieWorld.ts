@@ -281,7 +281,7 @@ export const AmelieWorld: WorldDef = {
   id: 'amelie',
   title: 'Montmartre by Moped',
   subtitle: 'Amélie',
-  blurb: "Ride Nino's red moped through a dream of Amélie's Paris: into the giant green grocer, through the Café des 2 Moulins, out of her bedroom window over the rooftops, down the steps of the Sacré-Cœur, along the canal at night and into the photo booth at the Gare de l'Est.",
+  blurb: "Nino's red moped through a dream of Amélie's Paris, from a golden morning to the next sunrise.",
   vehicleName: 'The red moped',
   itemName: 'skipping stone',
   callName: 'accordion',

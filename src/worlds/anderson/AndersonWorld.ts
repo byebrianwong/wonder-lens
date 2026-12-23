@@ -281,7 +281,7 @@ export const AndersonWorld: WorldDef = {
   id: 'anderson',
   title: 'The Zubrowka Express',
   subtitle: 'Wes Anderson',
-  blurb: "A ride in nine parts through the films of Wes Anderson: up the funicular into the Grand Budapest, through Mendl's, down Gabelmeister's Peak on a toboggan, under Mr. Fox's hill, across New Penzance in the storm, into the play of Asteroid City, over Trash Island, under the sea to the Belafonte, and on to the curtain call.",
+  blurb: "A ride in nine parts through the films, from the Grand Budapest to the bottom of the sea.",
   vehicleName: 'The Zubrowka Express',
   itemName: "Mendl's box",
   callName: 'whistle',

@@ -151,6 +151,7 @@ export interface WorldDef {
   id: string;
   title: string;
   subtitle: string;
+  /** one sentence for the home screen */
   blurb: string;
   vehicleName: string;
   itemName: string;
@@ -162,9 +163,14 @@ export interface WorldDef {
   fov: number;
   /**
    * Optional: a character from the world who asks for three photos before each ride. The requests are
-   * shown on the start screen, in the HUD during the ride and in the album afterwards.
+   * shown on the loading card, in the HUD during the ride and in the album afterwards.
    */
   requester?: Requester;
+  /**
+   * The still of the world on the home screen (see src/worlds/index.ts). `focus` is the subject's place
+   * across the picture, as a CSS object-position: a narrow window crops the picture around it.
+   */
+  cover?: { src: string; focus: string };
   build(ctx: WorldContext): BuiltWorld;
 }
 

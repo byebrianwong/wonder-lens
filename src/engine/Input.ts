@@ -28,6 +28,8 @@ export class Input {
   private activeTouchId: number | null = null;
   private pinchDist = 0;
   wantsLock = false;
+  /** the mouse lock has worked on this page */
+  private lockWorks = false;
 
   constructor(el: HTMLElement) {
     this.el = el;
@@ -149,16 +151,17 @@ export class Input {
 
     document.addEventListener('pointerlockchange', () => {
       this.pointerLocked = document.pointerLockElement === this.el;
+      if (this.pointerLocked) this.lockWorks = true;
       if (!this.pointerLocked && this.wantsLock && this.enabled) {
         // user pressed Esc while locked: treat as pause
         this.wantsLock = false;
         this.emit('pause');
       }
     });
-    document.addEventListener('pointerlockerror', () => { this.mode = 'drag'; this.wantsLock = false; });
+    document.addEventListener('pointerlockerror', () => this.lockRefused());
     window.addEventListener('unhandledrejection', (e) => {
       const r = e.reason as { name?: string } | undefined;
-      if (r && (r.name === 'WrongDocumentError' || r.name === 'SecurityError' || r.name === 'NotSupportedError')) { e.preventDefault(); this.mode = 'drag'; this.wantsLock = false; }
+      if (r && (r.name === 'WrongDocumentError' || r.name === 'SecurityError' || r.name === 'NotSupportedError')) { e.preventDefault(); this.lockRefused(); }
     });
   }
 
@@ -166,11 +169,17 @@ export class Input {
     if (this.mode !== 'lock' || this.pointerLocked) return;
     this.wantsLock = true;
     let p: Promise<void> | undefined;
-    try { p = (this.el as any).requestPointerLock?.({ unadjustedMovement: true }); } catch { this.mode = 'drag'; this.wantsLock = false; return; }
-    if (p && typeof p.catch === 'function') p.catch(() => {
-      // pointer lock is unavailable here (embedded browser, iframe, permissions); fall back to drag-look
-      this.mode = 'drag'; this.wantsLock = false;
-    });
+    try { p = (this.el as any).requestPointerLock?.({ unadjustedMovement: true }); } catch { this.lockRefused(); return; }
+    if (p && typeof p.catch === 'function') p.catch(() => this.lockRefused());
+  }
+  /**
+   * The browser refused the mouse lock. If it has never worked here (embedded browser, iframe, permissions),
+   * fall back to drag-look. If it has, this is the browser's short wait after Esc, or it wants a click first:
+   * stay in lock mode, and the HUD asks for a click.
+   */
+  private lockRefused() {
+    this.wantsLock = false;
+    if (!this.lockWorks) this.mode = 'drag';
   }
   releaseLock() {
     this.wantsLock = false;

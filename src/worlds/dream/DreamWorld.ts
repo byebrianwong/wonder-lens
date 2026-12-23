@@ -465,7 +465,7 @@ export const DreamWorld: WorldDef = {
   id: 'dream',
   title: 'Catbus to Anywhere',
   subtitle: 'Studio Ghibli',
-  blurb: "Ride on the Catbus's back through one night of a dream: up the tree that grows in Totoro's garden, along the power lines, through the Forest Spirit's wood, into the storm to Laputa, through Howl's door to the bathhouse, and on Haku's back home by dawn.",
+  blurb: "One night on the Catbus's back, from Totoro's garden up to Laputa and home by dawn.",
   vehicleName: 'The Catbus',
   itemName: 'acorn',
   callName: 'ocarina',
