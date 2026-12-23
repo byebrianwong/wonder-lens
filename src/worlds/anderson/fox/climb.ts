@@ -6,6 +6,7 @@ import { Batch, at, boredTunnel, cutFace, hangingRoots, lanterns, pathStrip, V3 
 import { lit, type Mats } from './mats';
 import { Z } from './plan';
 import { boards, packedEarth, signAtlas } from './textures';
+import { skinPerson } from '../../../engine/Skin';
 
 /*
  * The climb: a steep tunnel up from Bean's cellar to the hilltop, shored with timber. Two round holes in its
@@ -122,6 +123,7 @@ export function buildClimb(road: Road, rng: Rng, m: Mats): Climb {
       f.hand[1].parent!.add(leg);
       leg.position.add(f.hand[1].position);
     }
+    skinPerson(f);
   }
   for (const mat of [m.woodDark, m.woodLight, m.white, m.copper]) b.castShadow(mat);
   return { statics: b.build(), farmers, live, lampAt: V3(-6, road.at(-1095).y + 3, -1095) };

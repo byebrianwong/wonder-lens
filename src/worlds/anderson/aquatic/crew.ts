@@ -5,6 +5,7 @@ import { TAU, damp } from '../../../engine/math';
 import { HEAD_R, beanie, makeAdult, relax, sit, wear, type Adult, type AdultOpts } from '../people';
 import { FUTURA } from '../film';
 import { css } from '../textures';
+import { skinPeople, skinPerson } from '../../../engine/Skin';
 
 /*
  * Team Zissou: powder-blue uniforms with the team patch on the chest and red knit beanies. The figures are the
@@ -142,6 +143,7 @@ export function makeSteve(o: Partial<CrewOpts> = {}) {
   strap.rotation.set(Math.PI * 0.62, 0, Math.PI);
   strap.position.set(0, 0.48, 0.05);
   f.spine.add(strap);
+  skinPerson(f, [bino]);
   let binT = 99, salT = 99;
   return {
     group: c.group, figure: f,
@@ -203,6 +205,8 @@ export function makeTeamRow(spacing = 1.0) {
   const cam = filmCamera();
   cam.position.set(-0.2, 0.62, 0.02);
   vik.spine.add(cam);
+  // the five of them in one go, so they share their cloth and ink draws
+  skinPeople(g, crew);
   let pointT = 99;
   const target = new THREE.Vector3();
   const tmp = new THREE.Vector3();
@@ -280,6 +284,7 @@ export function makePeleFigure() {
   gt.position.set(0.04, 0.12, 0.2);
   gt.rotation.set(0, 0, 0.32);
   f.spine.add(gt);
+  skinPeople(g, [f]);
   // notes that float up while he plays
   const noteTex = new THREE.CanvasTexture((() => { const cv = document.createElement('canvas'); cv.width = cv.height = 64; const x = cv.getContext('2d')!; x.fillStyle = '#ffffff'; x.font = 'bold 54px Georgia, serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('♪', 32, 34); return cv; })());
   noteTex.colorSpace = THREE.SRGBColorSpace;

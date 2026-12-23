@@ -8,6 +8,7 @@ import { css } from '../textures';
 import { FUTURA } from '../film';
 import { HEAD_R, campaignHat, coonskinCap, makeAdult, makeKid, peakedCap, wear, beanie, type Adult, type AdultOpts, type Figure, type Kid, type KidOpts } from '../people';
 import { MK } from './textures';
+import { skinFigure, unify } from '../../../engine/Skin';
 
 /*
  * The people of New Penzance, built on the shared figures in ../people.ts (the Ghibli children and the Amélie
@@ -61,59 +62,15 @@ export function lighten(root: THREE.Object3D, ws = 36, hs = 24) {
   return root;
 }
 
-const vcMats = new Map<string, THREE.Material>();
-/**
- * Give every plain-coloured cel material under `root` (charToon or toon, no map) one shared material per
- * shading style, with the colour moved into the geometry's vertex colours, so a merge can put a whole
- * room of furniture (or a figure's skin, socks and shoes) into one draw call. Geometries are cloned first,
- * since primitives are often shared.
- */
-export function unify(root: THREE.Object3D) {
-  root.traverse((o) => {
-    const m = o as THREE.Mesh;
-    if (!m.isMesh || (m as THREE.InstancedMesh).isInstancedMesh || Array.isArray(m.material) || m.userData.keep) return;
-    const mat = m.material as THREE.MeshToonMaterial;
-    if (mat.type !== 'MeshToonMaterial' || mat.map || mat.vertexColors || mat.transparent || mat.emissiveMap) return;
-    const rim = (mat.userData.rim as { value: number } | undefined)?.value;
-    const key = `${rim ?? 'toon'}|${mat.emissive.getHexString()}|${mat.side}|${mat.gradientMap?.uuid}`;
-    let shared = vcMats.get(key);
-    if (!shared) {
-      shared = rim !== undefined
-        ? charToon({ color: 0xffffff, rim, emissive: mat.emissive.clone(), side: mat.side, gradientMap: mat.gradientMap, vertexColors: true })
-        : new THREE.MeshToonMaterial({ color: 0xffffff, emissive: mat.emissive.clone(), side: mat.side, gradientMap: mat.gradientMap, vertexColors: true });
-      vcMats.set(key, shared);
-    }
-    const g = m.geometry.clone();
-    const n = g.attributes.position.count, c = mat.color, arr = new Float32Array(n * 3);
-    for (let i = 0; i < n; i++) { arr[i * 3] = c.r; arr[i * 3 + 1] = c.g; arr[i * 3 + 2] = c.b; }
-    g.setAttribute('color', new THREE.BufferAttribute(arr, 3));
-    m.geometry = g;
-    m.material = shared;
-  });
-  return root;
-}
+export { unify };
 
 /**
- * Merge a figure's meshes by material: the meshes of each part in `moving` stay with that part (so it can
- * still turn), everything else goes to `root`. Parts may nest (a forearm inside an upper arm).
+ * Merge a figure's meshes by material. The parts in `moving` can still turn (they become the bones of a skinned mesh,
+ * see engine/Skin.ts); everything else is frozen in the pose it has now.
  */
 export function bake(root: THREE.Object3D, moving: THREE.Object3D[], castShadow = true) {
   root.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && !m.userData.outline) m.castShadow = castShadow; });
-  unify(root);
-  const set = new Set(moving);
-  const nearestMoving = (p: THREE.Object3D) => {
-    const out: THREE.Object3D[] = [];
-    const walk = (o: THREE.Object3D) => { for (const c of o.children) { if (set.has(c)) out.push(c); else walk(c); } };
-    walk(p);
-    return out;
-  };
-  for (const part of [root, ...moving]) {
-    const kids = nearestMoving(part).map((c) => ({ c, parent: c.parent! }));
-    for (const k of kids) k.parent.remove(k.c);
-    mergeStatic(part);
-    for (const k of kids) k.parent.add(k.c);
-  }
-  return root;
+  return moving.length ? skinFigure(root, moving) : mergeStatic(unify(root));
 }
 
 // ---------------------------------------------------------------- textures for the figures' clothes

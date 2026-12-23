@@ -6,6 +6,7 @@ import { clamp, damp, lerp, Rng, TAU } from '../../engine/math';
 import { makeAdult, poseArm, relax, sit, walk, type Adult } from './figure';
 import { buildMoped } from './moped';
 import { css } from './textures';
+import { keepApart, skinFigure, skinPeople, skinPerson } from '../../engine/Skin';
 
 /** Characters face +z in local space. Each has update(dt, t) and its own reactions. */
 export interface Character {
@@ -34,6 +35,7 @@ export const AMELIE = { skin: 0xf6dcc8, hair: 0x18120f };
 /** Amélie behind the café bar in her waitress's apron. wave(): a smile and a little wave; giggle(): hand to mouth. */
 export function makeAmelieWaitress() {
   const a = makeAdult({ ...AMELIE, style: 'bob', fringe: 'bob', top: 0xb8282a, sleeves: 'long', bottom: { kind: 'skirt', color: 0x2a2420, length: 0.5 }, shoes: 0x1a1414, apron: 0xf4eee0, face: { mouth: 'small', blush: 0.55 }, hiRes: true, seed: 11 });
+  skinPerson(a);
   const wave = new Beat(2.4), giggle = new Beat(1.8);
   const c: Character & { wave(): void; giggle(): void; adult: Adult } = {
     group: a.group, lookTarget: null, adult: a,
@@ -69,7 +71,8 @@ export function makeAmelieSkipping() {
   const a = makeAdult({ ...AMELIE, style: 'bob', fringe: 'bob', top: 0xb8282a, coat: 0x2f5a3a, coatSkirt: false, sleeves: 'long', bottom: { kind: 'dress', color: 0xb8282a, length: 0.55 }, shoes: 0x1a1414, face: { mouth: 'small', blush: 0.55 }, glow: 0x101a14, hiRes: true, seed: 12 });
   const stone = mesh(new THREE.SphereGeometry(0.05, 8, 6), charToon({ color: 0x8a8c86, rim: 0.3 }));
   stone.scale.set(1, 0.4, 0.85);
-  a.hand[1].add(stone);
+  a.hand[1].add(keepApart(stone));
+  skinPerson(a);
   const throwB = new Beat(1.6);
   let cue = 3;
   const c: Character & { skip(): void; thrown(): boolean } = {
@@ -104,7 +107,8 @@ const NINO = { skin: 0xf0d0b8, hair: 0x3a2618, top: 0x5a4a2a, bottom: { kind: 't
 export function makeNinoTelescope() {
   const a = makeAdult({ ...NINO, style: 'short', coat: 0x6a4a2a, coatSkirt: false, face: { mouth: 'small' }, seed: 21 });
   const photo = mesh(new THREE.PlaneGeometry(0.12, 0.38), new THREE.MeshLambertMaterial({ color: 0xe8e4d8, side: THREE.DoubleSide, emissive: 0x302820 }));
-  photo.position.set(0, -0.36, 0.05); photo.rotation.x = -0.4; a.hand[1].add(photo);
+  photo.position.set(0, -0.36, 0.05); photo.rotation.x = -0.4; a.hand[1].add(keepApart(photo));
+  skinPerson(a);
   const beat = new Beat(3.2);
   const c: Character & { show(): void } = {
     group: a.group, lookTarget: null,
@@ -131,6 +135,7 @@ export function makeNinoCrouch() {
   const a = makeAdult({ ...NINO, style: 'short', face: { mouth: 'small' }, glow: 0x14100a, seed: 22 });
   const photo = mesh(new THREE.PlaneGeometry(0.12, 0.38), new THREE.MeshLambertMaterial({ color: 0xe8e4d8, side: THREE.DoubleSide, emissive: 0x302820 }));
   photo.position.set(0, -0.34, 0.06); a.hand[1].add(photo);
+  skinPerson(a);
   const beat = new Beat(3.4);
   const c: Character & { rise(): void } = {
     group: a.group, lookTarget: null,
@@ -159,7 +164,8 @@ export function makeLucien() {
   const endive = new THREE.Group();
   endive.add(mesh(new THREE.ConeGeometry(0.05, 0.22, 8), charToon({ color: 0xf0f0c8, rim: 0.4 }), 0, 0.05, 0));
   endive.add(mesh(new THREE.ConeGeometry(0.04, 0.08, 8), charToon({ color: 0xc8d870, rim: 0.4 }), 0, 0.19, 0));
-  endive.position.set(0, -0.36, 0.04); a.hand[1].add(endive);
+  endive.position.set(0, -0.36, 0.04); a.hand[1].add(keepApart(endive));
+  skinPerson(a);
   const beat = new Beat(2.6), drop = new Beat(1.4);
   const c: Character & { endive(): void; fumble(): void } = {
     group: a.group, lookTarget: null,
@@ -189,6 +195,7 @@ export function makeLucien() {
 /** Collignon, the bad-tempered grocer, behind his till. scowl(): a wagging finger; flinch(): he ducks. */
 export function makeCollignon() {
   const a = makeAdult({ skin: 0xe8b8a0, hair: 0x5a4a3a, style: 'bald', top: 0xd8d0b8, coat: 0xd8d0b8, bottom: { kind: 'trousers', color: 0x3a3a3a }, shoes: 0x2a1e18, moustache: 0x3a2a20, build: 1.2, face: { mouth: 'small', blush: 0.8 }, glow: 0x14100a, seed: 32 });
+  skinPerson(a);
   const scowl = new Beat(2.2), flinch = new Beat(1.2);
   const c: Character & { scowl(): void; flinch(): void } = {
     group: a.group, lookTarget: null,
@@ -213,6 +220,7 @@ export function makeCollignon() {
 /** Georgette at the tobacco counter, the hypochondriac. swoon(): a hand to her chest and a sway. */
 export function makeGeorgette() {
   const a = makeAdult({ skin: 0xf0c8b0, hair: 0xa84a2a, style: 'curly', top: 0x6a2a4a, sleeves: 'long', bottom: { kind: 'skirt', color: 0x3a2a30, length: 0.5 }, shoes: 0x2a1e18, glasses: true, face: { mouth: 'small', blush: 0.6 }, seed: 41 });
+  skinPerson(a);
   const beat = new Beat(2.6);
   const c: Character & { swoon(): void } = {
     group: a.group, lookTarget: null,
@@ -243,6 +251,7 @@ export function makeJoseph() {
   rec.add(mesh(new THREE.BoxGeometry(0.22, 0.06, 0.15), charToon({ color: 0x2a2a2a, rim: 0.4 })));
   const reel = mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.02, 10), charToon({ color: 0xc8c8c0, rim: 0.4 }), -0.05, 0.04, 0); rec.add(reel);
   const led = mesh(new THREE.SphereGeometry(0.012, 6, 4), new THREE.MeshBasicMaterial({ color: 0x401010 }), 0.08, 0.035, 0.05); rec.add(led);
+  skinPerson(a, [reel]);
   const beat = new Beat(3);
   const c: Character & { record(): void } = {
     group: a.group, lookTarget: null,
@@ -305,6 +314,7 @@ export function makeDufayel() {
   canvas.rotation.y = Math.PI; canvas.rotation.x = 0.08; easel.add(canvas);
   const brush = mesh(new THREE.CylinderGeometry(0.008, 0.012, 0.28, 5), charToon({ color: 0xc8302a, rim: 0.3 }), 0, -0.4, 0.06);
   brush.rotation.x = 1.2; a.hand[1].add(brush);
+  skinPeople(g, [a]);
   const beat = new Beat(3.4);
   const c: Character & { turn(): void } = {
     group: g, lookTarget: null,
@@ -335,6 +345,7 @@ export function makeBlindPair() {
   g.add(man.group, girl.group);
   const cane = mesh(new THREE.CylinderGeometry(0.01, 0.01, 1.0, 5), charToon({ color: 0xf4f0e8, rim: 0.4 }), 0, -0.5, 0.05);
   man.hand[0].add(cane);
+  skinPeople(g, [man, girl]);
   const beat = new Beat(2.4);
   const c: Character & { laugh(): void; walking: boolean } = {
     group: g, lookTarget: null, walking: true,
@@ -366,6 +377,7 @@ export function makeStranger() {
   const a = makeAdult({ skin: 0xe8c4a8, hair: 0x7a6a5a, style: 'bald', top: 0xd8c8a0, coat: 0xc8b088, bottom: { kind: 'trousers', color: 0x4a4a44 }, shoes: 0x2a1e18, face: { mouth: 'small' }, build: 1.1, glow: 0x14100a, seed: 71 });
   const toolbox = mesh(new THREE.BoxGeometry(0.36, 0.2, 0.16), charToon({ color: 0x8a1a1a, rim: 0.4 }), 0, -0.4, 0.02);
   a.hand[0].add(toolbox);
+  skinPerson(a);
   const beat = new Beat(3);
   const c: Character & { stare(): void } = {
     group: a.group, lookTarget: null,
@@ -391,6 +403,7 @@ export function makeBusker() {
   const bellows = mesh(new THREE.BoxGeometry(0.22, 0.3, 0.18), charToon({ color: 0x2a2a2a, rim: 0.3 }));
   acc.add(left, right, bellows);
   outline(left, INK, 1.3, 0.014); outline(right, INK, 1.3, 0.014);
+  skinPerson(a, [left, right, bellows]);
   const beat = new Beat(3);
   const c: Character & { play(): void } = {
     group: a.group, lookTarget: null,
@@ -419,6 +432,7 @@ export function makeLovers() {
   sit(him, 0.46); sit(her, 0.46);
   him.group.position.x = -0.32; her.group.position.x = 0.32;
   g.add(him.group, her.group);
+  skinPeople(g, [him, her]);
   const beat = new Beat(3.2);
   const c: Character & { kiss(): void } = {
     group: g, lookTarget: null,
@@ -454,6 +468,7 @@ export function makeGnome() {
   // his little suitcase
   const case_ = mesh(new THREE.BoxGeometry(0.18, 0.13, 0.07), charToon({ color: 0x8a5a2a, rim: 0.4 }), 0.22, 0.08, 0.05); g.add(case_);
   for (const m of [body, head, cone, beard]) outline(m, INK, 1.3, 0.01);
+  skinFigure(g, [hat]);
   const beat = new Beat(1.6);
   const c: Character & { tipHat(): void } = {
     group: g, lookTarget: null,
@@ -492,6 +507,8 @@ export function makePigeons(count: number, rng: Rng, area = 2.4) {
     g.add(b);
     birds.push({ g: b, head, wl, wr, home, phase: rng.range(0, TAU), v: new THREE.Vector3() });
   }
+  // the whole flock in two draws; it can fly up some way before it settles
+  skinFigure(g, birds.flatMap((b) => [b.g, b.head, b.wl, b.wr]), { reach: 12 });
   let flight = -1;
   const c: Character & { scatter(): void } = {
     group: g, lookTarget: null,
@@ -588,6 +605,7 @@ export function makeRiders() {
   nino.group.position.set(0, 0, -0.1); ame.group.position.set(0, 0.04, -0.62);
   sway.add(nino.group, ame.group);
   for (const a of [nino, ame]) { for (let i = 0; i < 2; i++) { a.hip[i].rotation.x = -1.35; a.hip[i].rotation.z = (i ? 1 : -1) * 0.25; a.knee[i].rotation.x = 1.3; } }
+  skinPeople(sway, [nino, ame], [bike.bars, bike.frontWheel, bike.rearWheel]);
   const beat = new Beat(3.4);
   const c: Character & { lean(): void; bike: typeof bike } = {
     group: g, lookTarget: null, bike,

@@ -6,6 +6,7 @@ import { envelope, outline } from '../../../engine/Rig';
 import { clamp, damp, lerp } from '../../../engine/math';
 import { HEAD_R, makeAdult, pillboxCap, poseArm, relax, wear, type Adult } from '../people';
 import { buildToboggan } from './toboggan';
+import { keepApart, skinPerson } from '../../../engine/Skin';
 
 /*
  * The chase's people. Jopling, the killer, in his black leather coat (on skis for the chase, standing at the
@@ -117,6 +118,8 @@ export function makeJopling(): Jopling {
   const poles = [pole(), pole()];
   poles.forEach((p, i) => { p.position.copy(f.hand[i].position); p.rotation.x = 0.35; f.hand[i].parent!.add(p); });
   shade(group);
+  keepApart(skis); poles.forEach(keepApart);
+  skinPerson(f);
   const glare = new Beat(3.2), menace = new Beat(3.0), bow = new Beat(3.4);
   const j: Jopling = {
     group, figure: f, skis, crouch: 0, lookTarget: null,
@@ -205,6 +208,8 @@ export function makeGustave(): Gustave {
   const scarf = new THREE.Mesh(new THREE.TorusGeometry(0.085, 0.03, 6, 14), flat(0xb8a0d8));
   scarf.rotation.x = Math.PI / 2; scarf.position.y = 0.0; f.neck.add(scarf);
   shade(group);
+  // the homburg goes from his head to his hand and back
+  skinPerson(f, [hat]);
   const wave = new Beat(2.8), bow = new Beat(3.0);
   let inHand = false;
   const hand = f.hand[1];
@@ -284,6 +289,7 @@ export function makeZero(): Zero {
   for (const s of [-1, 1]) for (let i = 0; i < 4; i++) btn.push(new THREE.SphereGeometry(0.016, 6, 5).translate(s * 0.06, 0.18 + i * 0.085, 0.135));
   f.spine.add(new THREE.Mesh(mergeGeometries(btn, false)!, flat(0xd8a840)));
   shade(group);
+  skinPerson(f);
   const bow = new Beat(2.6);
   const z: Zero = {
     group, figure: f, lookTarget: null, mode: 'stand', lean: 0,
@@ -397,6 +403,7 @@ export function makeSkier(): Skier {
   const poles = [pole(0x8a5a3a), pole(0x8a5a3a)];
   poles.forEach((p, i) => { p.position.copy(f.hand[i].position); p.rotation.x = 0.3; f.hand[i].parent!.add(p); });
   shade(group);
+  skinPerson(f);
   const wave = new Beat(2.4), tumble = new Beat(3.4);
   const sk: Skier = {
     group, figure: f, lookTarget: null,

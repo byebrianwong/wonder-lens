@@ -6,6 +6,7 @@ import { clamp, lerp, Rng, TAU } from '../../../engine/math';
 import { mendlsBox } from '../kit';
 import { HEAD_R, makeAdult, pillboxCap, poseArm, relax, wear, hold, type Adult } from '../people';
 import { courtesan } from './pastry';
+import { keepApart, skinPerson } from '../../../engine/Skin';
 
 /**
  * The people of Mendl's. Agatha (the birthmark shaped like Mexico on her cheek, her hair pinned up in a
@@ -129,6 +130,8 @@ export function makeAgatha(): Agatha {
   hold(a, 0, offer, 0, -0.06, 0.04);
   const caught = mendlsBox(0.16); caught.visible = false;
   hold(a, 1, caught, -0.02, -0.05, 0.03);
+  keepApart(offer); keepApart(caught);
+  skinPerson(a);
   const present = new Beat(3.4), catchB = new Beat(3.2), bowB = new Beat(2.6);
   const ag: Agatha = {
     group: a.group, adult: a, lookTarget: null, reach: 0,
@@ -224,6 +227,7 @@ export function makeMendl(): Mendl {
   for (const x of [-0.14, 0, 0.14]) { const c = courtesan(0.13, true); c.position.set(x, 1.66, 0.22); c.rotation.x = -0.1; peel.add(c); }
   peel.rotation.x = -0.6;
   hold(a, 0, peel, 0, -0.05, 0.02);
+  skinPerson(a, [peel]);
   const serve = new Beat(3.6), catchB = new Beat(2.6), bowB = new Beat(2.4);
   const mendl: Mendl = {
     group: a.group, adult: a, lookTarget: null, peel,
@@ -287,6 +291,7 @@ export function makeZero(): Zero {
   for (let k = 0; k < 4; k++) { const b = new THREE.Mesh(new THREE.SphereGeometry(0.014, 6, 5), gold); b.position.set(0, 0.12 + k * 0.1, 0.16 + k * 0.005); a.spine.add(b); }
   const flowers = bouquet();
   hold(a, 1, flowers, 0, -0.05, 0.03);
+  skinPerson(a);
   const offer = new Beat(3.4), bowB = new Beat(2.4);
   const z: Zero = {
     group: a.group, adult: a, lookTarget: null,

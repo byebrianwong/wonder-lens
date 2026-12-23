@@ -12,6 +12,7 @@ import { mountAtZ } from '../layout';
 import { FILMS, type SetContext } from '../common';
 import { HEAD_PART, ScaleFlakes } from './flakes';
 import { BURST, FALL_Z } from './places';
+import { skinPerson } from '../../../engine/Skin';
 
 /*
  * Haku as the rider's mount. The world hides the Catbus from z -2052 and puts the camera 1.25 above the
@@ -122,6 +123,7 @@ export function buildHakuRider(ctx: SetContext) {
       outline(a, 0x2a1e24, 1.3, 0.014); outline(b, 0x2a1e24, 1.3, 0.014);
     }
   }
+  skinPerson(kid);
   const boy = new THREE.Group(), boyTilt = new THREE.Group();
   kid.group.scale.setScalar(0.62);
   kid.group.position.y = -1.45 * 0.62; // turn about his chest

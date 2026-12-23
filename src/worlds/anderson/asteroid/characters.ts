@@ -7,6 +7,7 @@ import { StopMotion, ownMap } from '../stopmotion';
 import { HEAD_R, hold, makeAdult, makeKid, peakedCap, poseArm, relax, wear, type Adult, type Kid } from '../people';
 import { boxAt, cylAt, merge } from './kit';
 import { AC } from './plan';
+import { skinFigure, skinPeople, skinPerson } from '../../../engine/Skin';
 
 /**
  * The people and creatures of Asteroid City. The alien and the roadrunner are stop-motion puppets (they move
@@ -469,6 +470,7 @@ export function makeAugieFigure(seed = 61): Augie {
   pipe.add(new THREE.Mesh(cylAt(0.008, 0.008, 0.11, 0, 0, 0.05, 5).rotateX(Math.PI / 2 - 0.3), wood));
   pipe.add(new THREE.Mesh(cylAt(0.024, 0.02, 0.05, 0, -0.02, 0.105, 8), wood));
   pipe.position.set(0.04, -0.075, 0.17); fig.head.add(pipe);
+  skinPerson(fig);
   const bulb = cam.userData.bulb as THREE.MeshBasicMaterial;
   let since = 99, raise = new Spring(0, 2.2, 0.75), bowT = 9;
   const turn = new Spring(0, 1.2, 0.8);
@@ -533,9 +535,8 @@ export function makeStargazers(): Stargazers {
   kids.forEach((k, i) => {
     k.group.scale.setScalar(0.62); k.group.position.set(spots[i][0], 0, spots[i][1]); k.group.rotation.y = spots[i][2]; group.add(k.group);
     k.group.traverse((o) => { if ((o as THREE.Mesh).isMesh && !o.userData.outline) o.castShadow = true; });
-    // they stand still from the waist down: the legs and the skirt are merged into the pelvis
-    freeze(k.pelvis, [k.spine]);
   });
+  skinPeople(group, kids);
   let cue: 'look' | 'wave' | 'point' | 'stand' = 'stand', cueT = 0;
   const lift = kids.map(() => new Spring(0, 1.6, 0.7));
   return {
@@ -582,10 +583,10 @@ export function makeGeneral(): General {
   wear(fig, peakedCap(HEAD_R.adult, 0x6a6a3c, 0x2a2a1a, 0xd8a840));
   const rib = [0xc8323c, 0x2f4a7e, 0xf6dc8a, 0x52b8b4, 0xf6f2e8, 0xc8323c];
   rib.forEach((c, i) => { const r = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.022, 0.012), pmat(`rib${c}`, () => charToon({ color: c, rim: 0.2 }))); r.position.set(-0.08 + (i % 3) * 0.05, 0.42 - Math.floor(i / 3) * 0.026, 0.13); fig.spine.add(r); });
-  // he stands at the lectern: everything but the gesturing arm and the head is merged
+  // he stands at the lectern: only the gesturing arm and the head move
   poseArm(fig, 1, -0.6, 0.12, -0.9);
   fig.group.traverse((o) => { if ((o as THREE.Mesh).isMesh && !o.userData.outline) o.castShadow = true; });
-  freeze(fig.group, [fig.shoulder[0], fig.neck]);
+  skinFigure(fig.group, [fig.shoulder[0], fig.elbow[0], fig.neck, fig.head]);
   let salT = 9;
   return {
     fig, group: fig.group,
@@ -668,13 +669,8 @@ export function makeCowboys(): Cowboys {
     group.add(f.group);
     strum.push(f.shoulder[1]); heads.push(f.head);
   });
-  // lift the moving parts out, merge everything else, and put them back
-  const movers: Array<[THREE.Object3D, THREE.Object3D]> = [...strum, ...heads].map((o) => [o, o.parent!]);
-  const saved = movers.map(([o, p]) => { p.remove(o); return { o, p }; });
-  group.updateMatrixWorld(true);
-  mergeStatic(group);
-  for (const { o, p } of saved) p.add(o);
   group.traverse((o) => { if ((o as THREE.Mesh).isMesh && !o.userData.outline) o.castShadow = true; });
+  skinFigure(group, [...strum, ...heads, ...hatGroups]);
   let finT = 9;
   return {
     group,

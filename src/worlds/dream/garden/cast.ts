@@ -8,6 +8,7 @@ import { makeKid, type Kid } from '../../ghibli/people';
 import type { Subject } from '../../../game/Subject';
 import type { SetContext } from '../common';
 import { komaTexture } from './textures';
+import { keepApart, skinPerson } from '../../../engine/Skin';
 
 /*
  * The garden's cast: Totoro, Chu and Chibi, Satsuki and Mei in their nightclothes, Totoro's spinning top
@@ -140,7 +141,10 @@ function buildCast(): Cast {
     ocarinas.push(o);
   }
 
-  for (const o of [totoro.group, chu.group, chibi.group, satsuki.group, mei.group]) mergeSiblings(o);
+  for (const o of [totoro.group, chu.group, chibi.group, ...ocarinas]) mergeSiblings(o);
+  // the ocarinas come and go
+  ocarinas.forEach(keepApart);
+  for (const k of [satsuki, mei]) skinPerson(k, k.skirt ? [k.skirt] : []);
 
   // ---- seats on Totoro, and the paw Chu hangs from ----
   totoro.group.updateMatrixWorld(true);
