@@ -53,6 +53,25 @@ export function keepApart<T extends THREE.Object3D>(o: T): T { o.traverse((c) =>
 interface Jointed { group: THREE.Group; pelvis: THREE.Group; spine: THREE.Group; neck: THREE.Group; head: THREE.Group; shoulder: THREE.Group[]; elbow: THREE.Group[]; hip: THREE.Group[]; knee: THREE.Group[]; hand: THREE.Object3D[] }
 export const jointsOf = (f: Jointed): THREE.Object3D[] => [f.pelvis, f.spine, f.neck, f.head, ...f.shoulder, ...f.elbow, ...f.hip, ...f.knee];
 
+/** One of the meshes a merged mesh was made from: the mover it rides on, where it sits on that, and its size. */
+interface Part { bone: THREE.Object3D; place: THREE.Matrix4; box: THREE.Box3 }
+const partsOf = new WeakMap<THREE.Object3D, Part[]>();
+
+/**
+ * Bring the boxes of the merged figures under `root` up to date with the pose they stand in, for `Box3.setFromObject`.
+ * A merged mesh's box is otherwise from the pose it was built in. World matrices must be up to date.
+ */
+export function measurePose(root: THREE.Object3D) {
+  const inv = new THREE.Matrix4(), at = new THREE.Matrix4(), part = new THREE.Box3();
+  root.traverse((o) => {
+    const parts = partsOf.get(o), box = (o as THREE.SkinnedMesh).boundingBox;
+    if (!parts || !box) return;
+    inv.copy(o.matrixWorld).invert();
+    box.makeEmpty();
+    for (const p of parts) box.union(part.copy(p.box).applyMatrix4(at.multiplyMatrices(inv, p.bone.matrixWorld).multiply(p.place)));
+  });
+}
+
 /**
  * Merge every mesh under `root` into one skinned mesh per material, tied to its nearest ancestor among `movers` (or to
  * the root). Call it once the figure is dressed. The pose it has now does not matter: a mover keeps turning, sliding and
@@ -71,7 +90,7 @@ export function skinFigure(root: THREE.Object3D, movers: THREE.Object3D[], o: { 
   const fromRoot = new THREE.Matrix4().copy(root.matrixWorld).invert();
   // from the root's space to each bone's, as they stand now
   const inverses = bones.map((b) => new THREE.Matrix4().multiplyMatrices(fromRoot, b.matrixWorld).invert());
-  const buckets = new Map<string, { mat: THREE.Material; geos: THREE.BufferGeometry[]; cast: boolean; receive: boolean; outline: boolean; order: number }>();
+  const buckets = new Map<string, { mat: THREE.Material; geos: THREE.BufferGeometry[]; cast: boolean; receive: boolean; outline: boolean; order: number; parts: Part[] }>();
   const gone: THREE.Mesh[] = [];
   const rel = new THREE.Matrix4();
   root.traverse((obj) => {
@@ -101,8 +120,10 @@ export function skinFigure(root: THREE.Object3D, movers: THREE.Object3D[], o: { 
     geo.setAttribute('skinWeight', new THREE.BufferAttribute(wt, 4));
     const key = `${m.material.uuid}|${m.renderOrder}`;
     let bk = buckets.get(key);
-    if (!bk) { bk = { mat: m.material, geos: [], cast: false, receive: false, outline: isInk, order: m.renderOrder }; buckets.set(key, bk); }
+    if (!bk) { bk = { mat: m.material, geos: [], cast: false, receive: false, outline: isInk, order: m.renderOrder, parts: [] }; buckets.set(key, bk); }
     bk.geos.push(geo);
+    if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
+    bk.parts.push({ bone: at, place: new THREE.Matrix4().copy(at.matrixWorld).invert().multiply(m.matrixWorld), box: m.geometry.boundingBox!.clone() });
     bk.cast ||= m.castShadow; bk.receive ||= m.receiveShadow;
   });
   if (!gone.length) return root;
@@ -131,7 +152,8 @@ export function skinFigure(root: THREE.Object3D, movers: THREE.Object3D[], o: { 
     if (!geo) throw new Error('skinFigure: parts with different attributes share a material');
     const mesh = new THREE.SkinnedMesh(geo, bk.mat);
     mesh.bind(skeleton, identity);
-    mesh.boundingSphere = ball; mesh.boundingBox = all;
+    mesh.boundingSphere = ball; mesh.boundingBox = all.clone();
+    partsOf.set(mesh, bk.parts);
     geo.boundingSphere = ball.clone(); geo.boundingBox = all.clone();
     mesh.castShadow = bk.cast && !bk.outline; mesh.receiveShadow = bk.receive; mesh.renderOrder = bk.order;
     // later merges must not take it for a still mesh

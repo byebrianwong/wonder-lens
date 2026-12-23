@@ -345,7 +345,8 @@ export function makeBlindPair() {
   g.add(man.group, girl.group);
   const cane = mesh(new THREE.CylinderGeometry(0.01, 0.01, 1.0, 5), charToon({ color: 0xf4f0e8, rim: 0.4 }), 0, -0.5, 0.05);
   man.hand[0].add(cane);
-  skinPeople(g, [man, girl]);
+  // he swings the cane up over his head
+  skinPeople(g, [man, girl], [], 1.7);
   const beat = new Beat(2.4);
   const c: Character & { laugh(): void; walking: boolean } = {
     group: g, lookTarget: null, walking: true,
@@ -507,8 +508,8 @@ export function makePigeons(count: number, rng: Rng, area = 2.4) {
     g.add(b);
     birds.push({ g: b, head, wl, wr, home, phase: rng.range(0, TAU), v: new THREE.Vector3() });
   }
-  // the whole flock in two draws; it can fly up some way before it settles
-  skinFigure(g, birds.flatMap((b) => [b.g, b.head, b.wl, b.wr]), { reach: 12 });
+  // the whole flock in two draws; it can fly up to 30 m off before it settles
+  skinFigure(g, birds.flatMap((b) => [b.g, b.head, b.wl, b.wr]), { reach: 32 });
   let flight = -1;
   const c: Character & { scatter(): void } = {
     group: g, lookTarget: null,
