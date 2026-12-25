@@ -12,9 +12,14 @@ and land pieces are generic; none copies a film's prop.
 | `catbus` | the Catbus in pieces: body, head, two rows of teeth, whiskers, ear, eye, leg, tail, mouse, sign | Catbus to Anywhere |
 | `totoro` | body, arm, foot and ear, each also as `_small` with larger, fewer tufts for Chu and Chibi | Catbus to Anywhere |
 | `castle` | the parts of Howl's castle that stand out from its painted walls, and its legs | Catbus to Anywhere |
+| `spirits` | No-Face's cloak, mask and arm; the Radish Spirit's body and arm | Catbus to Anywhere |
+| `robot` | the robot of Laputa in pieces: head, body, arm and leg segments, fingers, patches of moss, a nest | Catbus to Anywhere |
+| `haku` | the dragon's head and legs (his body and mane are drawn in code, so that they can bend) | Catbus to Anywhere |
+| `howl` | everything that furnishes the room in Howl's castle, in one piece, and a door leaf | Catbus to Anywhere |
+| `aburaya` | the bathhouse: tiled roofs, timber and balconies, the entrance porch, a stone lantern, tubs | Catbus to Anywhere |
 | `land` | boulders with and without snow, slab, crag, saguaros, barrel cactus, log | Zubrowka |
 
-The first four kits are 155 to 220 KB to download, `castle` and `totoro` 320 to 380 KB and `catbus` about 590 KB, and a world only loads the kits it names.
+The first four kits are 155 to 220 KB to download, `castle` and `totoro` 320 to 380 KB `catbus` about 590 KB, `spirits`, `robot` and `haku` 110 to 125 KB, `howl` about 330 KB and `aburaya` about 400 KB, and a world only loads the kits it names.
 
 ## Building
 
@@ -53,8 +58,9 @@ normal of the skin under it, so a coat shades as one soft shape.
 
 A creature is modelled in pieces, each with its origin at the joint that moves it. `skinModels` (`src/engine/SkinModel.ts`)
 puts the pieces on a `Rig` and merges them into one skinned mesh per material: the whole Catbus is two draw calls and a sign.
-Two shapes are written down twice and must stay the same: the Catbus's mouth line (`mouth_line` in `kits/catbus.py`,
-`mouthLine` in `catbus.ts`) and Totoro's outline (`BODY` in `kits/totoro.py` and `totoro.ts`).
+These shapes are written down twice and must stay the same: the Catbus's mouth line (`mouth_line` in `kits/catbus.py`,
+`mouthLine` in `catbus.ts`) and Totoro's outline (`BODY` in `kits/totoro.py` and `totoro.ts`). So are No-Face's outline
+(`NOFACE` in `kits/spirits.py` and `spirits.ts`) and the bathhouse's floors (`TIERS` in `kits/aburaya.py`, `tiers` in `bathhouse.ts`).
 
 ## How the models are made
 

@@ -3,13 +3,14 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { box, cyl } from '../../../engine/Builders';
 import { boxUV, repeatUV } from '../../../engine/Paint';
 import { Rng } from '../../../engine/math';
-import { buildBathhouse } from '../../ghibli/bathhouse';
+import { modelParts } from '../../../engine/Models';
+import { ABURAYA_LOOK, buildBathhouse } from '../../ghibli/bathhouse';
 import { stoneWall } from '../../ghibli/characterTextures';
 import { deckPlanks, granite } from '../../ghibli/propTextures';
 import { ribbon, subCurve, wallStrip } from '../common';
 import type { Road } from '../layout';
 import { BATH, BOILER, BRIDGE, DECK, ENTRANCE, PODIUM, QUAY, RAVINE, SPIRIT_STAIR, STAIRS } from './plan';
-import { giboshi, karahafu, type BridgeMats } from './bridge';
+import { giboshi, type BridgeMats } from './bridge';
 import { CELL, norenTexture, signTexture, townAtlas } from './textures';
 import { accMeshes, COLORS, newAccs, type Accs } from './town';
 import { duskLit, LANTERN, waveLit, type LanternField } from './wave';
@@ -54,6 +55,16 @@ export function buildAburaya(road: Road, m: BridgeMats, lanterns: LanternField, 
   const rng = new Rng(8181);
   const g = new THREE.Group();
   const I = new THREE.Matrix4();
+  // the pieces from the kit, in one material lit by the dusk
+  const kitMat = duskLit(new THREE.MeshLambertMaterial({ vertexColors: true }), 'bath-aburaya-dusk-1.2', 1.2);
+  const model = (name: string, x: number, y: number, z: number) => {
+    for (const p of modelParts(name, ABURAYA_LOOK)) {
+      const mesh = new THREE.Mesh(p.geometry, kitMat);
+      mesh.position.set(x, y, z);
+      mesh.castShadow = true; mesh.receiveShadow = true;
+      g.add(mesh);
+    }
+  };
 
   // ---------- the bathhouse ----------
   const spots: THREE.Object3D[] = [];
@@ -72,9 +83,8 @@ export function buildAburaya(road: Road, m: BridgeMats, lanterns: LanternField, 
     if (mat.isMeshLambertMaterial && !patched.has(mat)) {
       patched.add(mat);
       if (mat.emissiveMap) waveLit(mat, 'bath-aburaya-wall-2', { dim: 0.42, bounce: true });
-      // the green tiles (a textured, tinted material) are darker than the lacquer and need more
-      else if (mat.map) duskLit(mat, 'bath-aburaya-tiles-1', 2.2);
-      else duskLit(mat, 'bath-aburaya-dusk-1');
+      // the green tiles are darker than the lacquer and need more
+      else { const k = (mat.userData.bounce as number) ?? 1; duskLit(mat, `bath-aburaya-dusk-${k}`, k); }
     }
     // its own chimney goes: the boiler room has a bigger one
     const geo = mesh.geometry as THREE.CylinderGeometry;
@@ -96,7 +106,8 @@ export function buildAburaya(road: Road, m: BridgeMats, lanterns: LanternField, 
   {
     const map = signTexture('油屋', { vertical: false, w: 512, h: 180, bg: '#2a1408' });
     const sign = new THREE.Mesh(new THREE.PlaneGeometry(11.5, 4.0), waveLit(new THREE.MeshLambertMaterial({ map, emissive: 0xffe0a0, emissiveMap: map, emissiveIntensity: 0.9 }), 'bath-big-sign-1', { dim: 0.7 }));
-    sign.position.set(0, BATH.y + 15 * BATH.s, BATH.z + 13 * BATH.s + 0.12);
+    // clear of the balcony's rail
+    sign.position.set(0, BATH.y + 15 * BATH.s, BATH.z + 13 * BATH.s + 1.55);
     g.add(sign);
     g.add(box(12.2, 4.6, 0.25, m.dark, 0, sign.position.y, sign.position.z - 0.15));
     for (let i = 0; i < 6; i++) waterLamps.push(V(-24 + i * 9.6, DECK + 4 + (i % 3) * 9, BATH.front + 1));
@@ -107,24 +118,10 @@ export function buildAburaya(road: Road, m: BridgeMats, lanterns: LanternField, 
   {
     const plinth = DECK + 1.5, front = BATH.front, out = ENTRANCE.z;
     for (let k = 0; k < 3; k++) g.add(box(11, 0.5, 0.75 * (3 - k), m.stone, 0, DECK + 0.25 + k * 0.5, -1906.75 + (0.75 * (3 - k)) / 2));
-    // side walls and ceiling of the porch
+    // side walls and ceiling of the porch; its pillars, beams and cusped roof come from the kit
     for (const s of [-1, 1]) g.add(box(0.5, 6, out - front, m.red, s * 4.2, plinth + 3, (front + out) / 2));
     g.add(box(8.9, 0.45, out - front + 0.2, m.dark, 0, plinth + 6.2, (front + out) / 2));
-    // pillars at the front corners
-    for (const s of [-1, 1]) {
-      g.add(cyl(0.34, 0.38, 6.6, m.red, s * 4.5, plinth + 3.3, out + 0.15, 14));
-      g.add(cyl(0.5, 0.5, 0.3, m.gold, s * 4.5, plinth + 0.15, out + 0.15, 14));
-      g.add(giboshi(m, s * 4.5, plinth + 6.6, out + 0.15, 1.4));
-    }
-    // the cusped roof and its gilded barge board
-    const span = 11.8, k = karahafu(span, 4.6, 1.9);
-    const roof = new THREE.Mesh(k.geo, m.tiles);
-    roof.position.set(0, plinth + 6.7, out + 1.2);
-    roof.castShadow = true;
-    g.add(roof);
-    const edge: THREE.Vector3[] = [];
-    for (let i = 0; i <= 24; i++) { const t = -1 + i / 12; edge.push(V((t * span) / 2, plinth + 6.7 + k.prof(t) - 0.14, out + 1.18)); }
-    g.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(edge), 40, 0.14, 6), m.gold));
+    model('aburaya_porch', 0, plinth, out);
     // the noren: cloth hanging from a rod across the porch's mouth, pivoting at the top
     const cloth = new THREE.Mesh(new THREE.PlaneGeometry(8.2, 2.7, 4, 1).translate(0, -1.35, 0), new THREE.MeshLambertMaterial({ map: norenTexture(), side: THREE.DoubleSide, emissive: 0x2a0806 }));
     noren.add(cloth);
@@ -142,12 +139,7 @@ export function buildAburaya(road: Road, m: BridgeMats, lanterns: LanternField, 
     // stone lanterns on the forecourt
     for (const s of [-1, 1]) {
       const x = s * 10.5, z = -1902.6;
-      g.add(box(1.6, 0.5, 1.6, m.stone, x, DECK + 0.25, z), cyl(0.32, 0.4, 2.2, m.stone, x, DECK + 1.6, z, 8), box(1.4, 0.3, 1.4, m.stone, x, DECK + 2.85, z));
-      g.add(box(1.3, 0.12, 1.3, m.stone, x, DECK + 3.0, z), box(1.3, 0.12, 1.3, m.stone, x, DECK + 4.0, z));
-      for (const [dx, dz] of [[-0.55, -0.55], [0.55, -0.55], [-0.55, 0.55], [0.55, 0.55]]) g.add(box(0.14, 1.0, 0.14, m.stone, x + dx, DECK + 3.5, z + dz));
-      const cap = new THREE.Mesh(new THREE.ConeGeometry(1.35, 0.9, 4), m.stone);
-      cap.rotation.y = Math.PI / 4; cap.position.set(x, DECK + 4.5, z);
-      g.add(cap);
+      model('aburaya_lamp', x, DECK, z);
       lanterns.add(V(x, DECK + 3.5, z), 0.75, LANTERN.yellow);
     }
   }
@@ -224,12 +216,7 @@ export function buildAburaya(road: Road, m: BridgeMats, lanterns: LanternField, 
   }
   // corner details where the ride turns along the side of the bathhouse: barrels, buckets, towels drying
   {
-    const wood = new THREE.MeshLambertMaterial({ map: deckPlanks(0x7a5434) });
-    for (const [x, z, r] of [[26.5, -1905.6, 0.8], [25.0, -1905.2, 0.7], [23.7, -1905.8, 0.6]]) {
-      g.add(cyl(r, r * 0.92, r * 2.2, wood, x, DECK + r * 1.1, z, 14));
-      g.add(cyl(r * 1.02, r * 1.02, 0.1, m.dark, x, DECK + r * 0.5, z, 14), cyl(r * 1.02, r * 1.02, 0.1, m.dark, x, DECK + r * 1.7, z, 14));
-    }
-    for (let i = 0; i < 4; i++) g.add(cyl(0.32, 0.26, 0.5, wood, 21.4 + i * 0.4, DECK + 0.25 + (i % 2) * 0.5, -1906.0 - (i % 2) * 0.2, 10));
+    model('aburaya_tubs', 26.5, DECK, -1905.6);
     // a drying rail of towels along the bathhouse's side wall
     g.add(box(0.1, 0.1, 9, m.dark, 29.3, DECK + 3.4, -1914));
     for (const z of [-1910.6, -1912.4, -1914.6, -1916.9]) g.add(box(0.06, 1.6, 0.9, new THREE.MeshLambertMaterial({ color: rng.pick([0xf0ece0, 0xe8d8c0, 0x9ab0c8]) }), 29.3, DECK + 2.6, z));

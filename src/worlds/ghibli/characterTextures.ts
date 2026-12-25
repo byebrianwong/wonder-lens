@@ -80,51 +80,6 @@ export function leafTexture(color: number) {
 }
 
 // ---------------- No-Face ----------------
-/** No-Face's mask on a transparent canvas (the oval outline is the alpha). */
-export function noFaceMask() {
-  const W = 256, H = 320;
-  const p = new Painter(W, H, 91);
-  const g = p.g;
-  const oval = () => { g.beginPath(); g.ellipse(W / 2, H / 2, W * 0.46, H * 0.485, 0, 0, Math.PI * 2); };
-  // porcelain white with a cool grey falloff towards the edge
-  const gr = g.createRadialGradient(W / 2, H * 0.44, 20, W / 2, H / 2, W * 0.6);
-  gr.addColorStop(0, '#fbf9f3'); gr.addColorStop(0.7, '#eeebe3'); gr.addColorStop(1, '#bdbcc6');
-  g.fillStyle = gr; oval(); g.fill();
-  g.save(); oval(); g.clip();
-  p.dabs({ n: 40, colors: ['#ffffff', '#e4e2dc'], r: [8, 26], alpha: [0.08, 0.2] });
-  g.restore();
-  for (const s of [-1, 1]) {
-    const x = W / 2 + s * 50;
-    // purple mark above the eye, pointing down at it
-    g.fillStyle = '#7a5f8f';
-    g.beginPath(); g.moveTo(x - 13, 62); g.quadraticCurveTo(x, 58, x + 13, 62); g.lineTo(x + 2, 118); g.lineTo(x - 2, 118); g.closePath(); g.fill();
-    // the eye: a dark arched hole with a flat bottom
-    g.fillStyle = '#16121c';
-    g.beginPath(); g.moveTo(x - 20, 152); g.quadraticCurveTo(x - 18, 128, x, 126); g.quadraticCurveTo(x + 18, 128, x + 20, 152); g.quadraticCurveTo(x, 156, x - 20, 152); g.fill();
-    // a longer purple mark below the eye, pointing up at it
-    g.fillStyle = '#7a5f8f';
-    g.beginPath(); g.moveTo(x - 2, 170); g.lineTo(x + 2, 170); g.lineTo(x + 12, 250); g.quadraticCurveTo(x, 256, x - 12, 250); g.closePath(); g.fill();
-  }
-  // small sad mouth
-  g.strokeStyle = '#2a2230'; g.lineWidth = 5; g.lineCap = 'round';
-  g.beginPath(); g.moveTo(W / 2 - 14, 262); g.quadraticCurveTo(W / 2, 256, W / 2 + 14, 262); g.stroke();
-  // soft shadow along the lower rim
-  g.save(); oval(); g.clip();
-  const sh = g.createLinearGradient(0, H * 0.7, 0, H);
-  sh.addColorStop(0, 'rgba(90,90,110,0)'); sh.addColorStop(1, 'rgba(90,90,110,0.35)');
-  g.fillStyle = sh; g.fillRect(0, 0, W, H);
-  g.restore();
-  return p.texture({ wrap: false });
-}
-
-/** No-Face's body: near black with a faint violet sheen high up and soft vertical folds. */
-export function noFaceBody() {
-  const p = new Painter(256, 512, 92).fill('#101118');
-  p.vgrad([[0, '#1d1d2c'], [0.35, '#12131c'], [1, '#07080c']]);
-  p.lines({ n: 26, colors: ['#1c1d2a', '#050508'], alpha: [0.25, 0.55], width: [4, 12], vertical: true, wobble: 5 });
-  return p.texture();
-}
-
 // ---------------- Haku ----------------
 /**
  * Haku's scales for a tube whose u runs around the body (u = 0.25 is the back, 0.75 the belly) and whose
@@ -176,13 +131,6 @@ export function hakuMane() {
     g.lineWidth = p.rng.range(3, 7);
     g.beginPath(); g.moveTo(x, H); g.quadraticCurveTo(x - lean * 0.2, H - len * 0.6, x - lean, H - len); g.stroke();
   }
-  return p.texture();
-}
-
-/** Teal fur tuft for cones (mane spikes, tail fan): darker at the root, pale at the tip. */
-export function tealTuft() {
-  const p = new Painter(128, 128, 104).vgrad([[0, '#a6e8d8'], [0.6, '#4fb8a4'], [1, '#2e7f74']]);
-  p.fur({ n: 400, colors: ['#8fe0cc', '#3a9a8a', '#c6f2e6'], len: [10, 26], width: [1.5, 3], alpha: [0.3, 0.7], angle: () => -Math.PI / 2 });
   return p.texture();
 }
 
@@ -418,22 +366,6 @@ export function finTexture(color: number) {
   const p = new Painter(128, 64, 123).fill(css(color));
   p.vgrad([[0, css(color, 0.9)], [1, css(color, 1.2, 0xffffff, 0.2)]]);
   p.lines({ n: 20, colors: [css(color, 0.75)], alpha: [0.4, 0.7], width: [1, 2], vertical: true, wobble: 0.5 });
-  return p.texture();
-}
-
-/** Radish skin for a capsule: creamy white, faint rings, tiny root-hair dots, a green blush near the top. */
-export function radishSkin() {
-  const p = new Painter(256, 512, 131).fill('#f4efe2');
-  p.vgrad([[0, '#dfe8c8'], [0.15, '#eef0dc'], [0.35, '#f5f0e2'], [1, '#ebe2cf']]);
-  const g = p.g;
-  for (let i = 0; i < 26; i++) {
-    const y = 60 + i * 17 + p.rng.range(-4, 4);
-    g.strokeStyle = `rgba(150,130,100,${p.rng.range(0.12, 0.25)})`; g.lineWidth = p.rng.range(1, 2.2);
-    g.beginPath(); g.moveTo(0, y);
-    for (let k = 1; k <= 16; k++) g.lineTo((k / 16) * 256, y + Math.sin(k * 1.3 + i) * 2);
-    g.stroke();
-  }
-  p.dabs({ n: 140, colors: ['#b8a888', '#9a8a70'], r: [0.8, 1.8], alpha: [0.35, 0.7], y: [0.25, 1] });
   return p.texture();
 }
 

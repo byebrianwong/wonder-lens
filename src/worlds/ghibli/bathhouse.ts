@@ -1,13 +1,18 @@
 import * as THREE from 'three';
 import { Rng } from '../../engine/math';
+import { modelParts, type Look } from '../../engine/Models';
 import { Acc } from './acc';
-import { hipGableRoof } from './farmhouse';
-import { roofTileTexture } from './propTextures';
 
 /**
  * The bathhouse across the night sea: tiers of lacquered red timber with glowing paper screens, green tiled
  * skirt roofs between the tiers, balconies, and a hip-and-gable roof on top. Local frame: the front faces +z.
+ * The walls are painted here; the roofs, posts, brackets and balconies come from scripts/blender/kits/aburaya.py.
  */
+
+/** Colours of the kit's slots. */
+export const ABURAYA_LOOK: Look = {
+  tile: 0x36745c, ridge: 0x2a4e48, gold: 0xd8a840, red: 0x9e2c1e, dark: 0x4a221a, under: 0x3a1c14, plaster: 0xe8dcc4, straw: 0xb8944e, stone: 0x8a8478, moss: 0x5a7a3a, wood: 0x7a5434, iron: 0x2c2a2c,
+};
 
 const CW = 128, CH = 144, S = 512;
 
@@ -75,16 +80,14 @@ export function buildBathhouse(lantern: (x: number, y: number, z: number, s?: nu
   const g = new THREE.Group();
   const atlas = bathAtlas();
   const wallMat = new THREE.MeshLambertMaterial({ map: atlas.map, emissive: 0xffffff, emissiveMap: atlas.glow, emissiveIntensity: 1.25 });
-  const tiles = roofTileTexture(21);
-  const roofMat = new THREE.MeshLambertMaterial({ map: tiles, color: 0x3f7a66, side: THREE.DoubleSide });
   const trimMat = new THREE.MeshLambertMaterial({ vertexColors: true });
-  const walls = new Acc(), roofs = new Acc(), trim = new Acc();
+  const walls = new Acc(), trim = new Acc();
   const I = new THREE.Matrix4();
-  walls.setMatrix(I); roofs.setMatrix(I); trim.setMatrix(I);
+  walls.setMatrix(I); trim.setMatrix(I);
   const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
   const rng = new Rng(4);
   const cells = atlas.cells;
-  const RED = new THREE.Color(0x8e2a1e), UNDER = new THREE.Color(0x2a1410), STONE = new THREE.Color(0x6a655c);
+  const RED = new THREE.Color(0x8e2a1e), STONE = new THREE.Color(0x6a655c);
   const tiers: [number, number, number][] = [[44, 9, 30], [38, 8, 26], [32, 8, 22], [24, 7, 18], [16, 7, 12]];
   const BW = 3.2;
   // stone base
@@ -108,43 +111,29 @@ export function buildBathhouse(lantern: (x: number, y: number, z: number, s?: nu
     side(w, (a, b, y0, y1) => [V(-a, y0, -d / 2), V(-b, y0, -d / 2), V(-b, y1, -d / 2), V(-a, y1, -d / 2)], false);
     side(d, (a, b, y0, y1) => [V(w / 2, y0, -a), V(w / 2, y0, -b), V(w / 2, y1, -b), V(w / 2, y1, -a)], false);
     side(d, (a, b, y0, y1) => [V(-w / 2, y0, a), V(-w / 2, y0, b), V(-w / 2, y1, b), V(-w / 2, y1, a)], false);
-    // balcony floor between the two storeys
-    trim.box(-w / 2 - 0.9, w / 2 + 0.9, y + fh - 0.2, y + fh, -d / 2 - 0.9, d / 2 + 0.9, RED);
     y += h;
-    // skirt roof from this tier out past its walls and up to the next tier's walls
-    const next = tiers[ti + 1];
-    const ov = 2.4, rise = next ? 2.2 : 0;
-    if (next) {
-      const [nw, , nd] = next;
-      const ow = w / 2 + ov, od = d / 2 + ov, iw = nw / 2, id = nd / 2;
-      const y0 = y - 0.6, y1 = y + rise;
-      const t = 0.45;
-      const sl = Math.hypot(od - id, rise + 0.6) * t;
-      roofs.quad(V(-ow, y0, od), V(ow, y0, od), V(iw, y1, id), V(-iw, y1, id), [0, 0, 2 * ow * t, 0, (ow + iw) * t, sl, (ow - iw) * t, sl], new THREE.Color(1, 1, 1));
-      roofs.quad(V(ow, y0, -od), V(-ow, y0, -od), V(-iw, y1, -id), V(iw, y1, -id), [0, 0, 2 * ow * t, 0, (ow + iw) * t, sl, (ow - iw) * t, sl], new THREE.Color(1, 1, 1));
-      roofs.quad(V(ow, y0, od), V(ow, y0, -od), V(iw, y1, -id), V(iw, y1, id), [0, 0, 2 * od * t, 0, (od + id) * t, sl, (od - id) * t, sl], new THREE.Color(1, 1, 1));
-      roofs.quad(V(-ow, y0, -od), V(-ow, y0, od), V(-iw, y1, id), V(-iw, y1, -id), [0, 0, 2 * od * t, 0, (od + id) * t, sl, (od - id) * t, sl], new THREE.Color(1, 1, 1));
-      // dark underside and a fascia along the eaves
-      trim.quad(V(-ow, y0 - 0.02, od), V(-ow, y0 - 0.02, -od), V(ow, y0 - 0.02, -od), V(ow, y0 - 0.02, od), [0, 0, 1, 0, 1, 1, 0, 1], UNDER);
-      trim.box(-ow, ow, y0 - 0.45, y0, od - 0.25, od, RED);
-      trim.box(-ow, ow, y0 - 0.45, y0, -od, -od + 0.25, RED);
-      // lanterns hanging under the eaves
+    // lanterns hanging under the eaves of each skirt roof
+    if (tiers[ti + 1]) {
+      const ow = w / 2 + 2.4, od = d / 2 + 2.4, y0 = y - 0.6;
       for (let x = -ow + 3; x <= ow - 3; x += 5) g.add(lantern(x, y0 - 1.1, od - 0.6, 0.8), lantern(x, y0 - 1.1, -od + 0.6, 0.8));
       for (let z = -od + 4; z <= od - 4; z += 6) g.add(lantern(ow - 0.6, y0 - 1.1, z, 0.8), lantern(-ow + 0.6, y0 - 1.1, z, 0.8));
     }
   });
-  // crowning roof
-  const top = hipGableRoof(16 + 6, 12 + 6, 6.5, roofMat, new THREE.MeshLambertMaterial({ color: 0x8e2a1e, side: THREE.DoubleSide }));
-  top.position.y = y - 0.7;
-  g.add(top);
-  const finial = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.35, 5, 8), new THREE.MeshLambertMaterial({ color: 0xd8b860, emissive: 0x2a1a06 }));
-  finial.position.y = y + 8.2;
-  g.add(finial);
+  for (const [name, bounce] of [['aburaya_roofs', 2.2], ['aburaya_timber', 1]] as const) {
+    for (const part of modelParts(name, ABURAYA_LOOK)) {
+      // `bounce` is how much of the dusk's warm light it needs so as not to go black (see dream/bathhouse/aburaya.ts)
+      const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
+      mat.userData.bounce = bounce;
+      const m = new THREE.Mesh(part.geometry, mat);
+      m.castShadow = true; m.receiveShadow = true;
+      g.add(m);
+    }
+  }
   // tall brick chimney at the back
   const chim = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 2.1, 34, 12), new THREE.MeshLambertMaterial({ color: 0x5a3a2e }));
   chim.position.set(-17, 17, -9);
   g.add(chim);
-  for (const [a, mat] of [[walls, wallMat], [roofs, roofMat], [trim, trimMat]] as const) {
+  for (const [a, mat] of [[walls, wallMat], [trim, trimMat]] as const) {
     const m = new THREE.Mesh(a.build(), mat);
     m.castShadow = true; m.receiveShadow = true;
     g.add(m);

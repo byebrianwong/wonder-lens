@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { ABURAYA_LOOK } from '../worlds/ghibli/bathhouse';
 import { HAKU_LOOK } from '../worlds/ghibli/haku';
 import { MASK_LOOK, RADISH_LOOK } from '../worlds/ghibli/spirits';
 import { ROBOT_LOOK } from '../worlds/dream/laputa/robot';
@@ -55,6 +56,7 @@ const LOOKS: Record<string, Record<string, Look>> = {
   spirits: { noface_cloak: { cloak: 0x15161f }, noface_mask: MASK_LOOK, noface_arm: { arm: 0x15161e, hand: 0x2e2e3a }, radish_body: RADISH_LOOK, radish_arm: RADISH_LOOK },
   robot: Object.fromEntries(['body', 'head', 'upper', 'fore', 'palm', 'finger', 'fingertip', 'thigh', 'shin', 'foot', 'moss', 'moss_small', 'nest'].map((n) => [`robot_${n}`, ROBOT_LOOK])),
   howl: { howl_room: { ...ROOM_LOOK, glow: 0xffc870 }, howl_door: ROOM_LOOK },
+  aburaya: Object.fromEntries(['roofs', 'timber', 'porch', 'lamp', 'tubs'].map((n) => [`aburaya_${n}`, ABURAYA_LOOK])),
   haku: { haku_head: HAKU_LOOK, haku_leg: HAKU_LOOK, haku_shin: HAKU_LOOK },
   totoro: Object.fromEntries(['body', 'arm', 'foot', 'ear'].flatMap((n) => [`totoro_${n}`, `totoro_${n}_small`]).map((n) => [n, { fur: 0x8b9098, belly: 0xeae5d6, mark: 0x64686e, claw: 0xf2efe6, nose: 0x23242b }])),
   catbus: Object.fromEntries(['body', 'head', 'whiskers', 'teeth', 'teeth_low', 'ear', 'eye', 'leg', 'tail', 'mouse', 'sign'].map((n) => [`catbus_${n}`, {

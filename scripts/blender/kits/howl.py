@@ -10,7 +10,7 @@ import numpy as np
 from mathutils import Euler
 
 from pelt import ball_rays, rows_faces, smooth, unit
-from works import Frame, Works, X, Y, Z, turn
+from works import Frame, Works, X, Y, Z, staves, turn
 
 W, TOP = 5.5, 7.5
 POTION = ('glass_green', 'glass_blue', 'glass_amber', 'glass_red', 'glass_violet', 'cream', 'clay')
@@ -238,35 +238,6 @@ def disc_x(m, slot, prof, at, n=22, out=1.0):
     f = rows_faces(n, len(x) - 1)
     m.put(v, f if out > 0 else f[:, ::-1], slot)
     m.put(v, f[:, ::-1] if out > 0 else f, slot, solid=False)
-
-
-def staves(m, at, r0, r1, h, n, slot='wood', hoops=(0.15, 0.8)):
-    """A tub or a barrel of staves with iron hoops."""
-    at = np.array(at, float)
-    bulge = lambda t: r0 + (r1 - r0) * t + 0.08 * math.sin(t * math.pi) * r0
-    for k in range(n):
-        a = (k + 0.5) / n * math.tau
-        o = sm(math.sin(a), 0, math.cos(a))
-        s = np.cross(Y, o)
-        w = math.pi / n * 0.93
-        g = 0.88 + 0.2 * ((k * 7) % 5) / 5
-        rows = []
-        for t in (0, 0.25, 0.5, 0.75, 1):
-            r = bulge(t)
-            rows += [at + (0, t * h, 0) + o * r * math.cos(w) - s * r * math.sin(w), at + (0, t * h, 0) + o * r * 1.02, at + (0, t * h, 0) + o * r * math.cos(w) + s * r * math.sin(w)]
-        f = [(j * 3 + i, j * 3 + i + 1, j * 3 + i + 4, j * 3 + i + 3) for j in range(4) for i in range(2)]
-        m.put(rows, f, slot, np.array([unit(o - s * 0.35), o, unit(o + s * 0.35)] * 5), np.full(15, g))
-    a = np.arange(n) / n * math.tau
-    lip = np.stack([np.sin(a), 0 * a, np.cos(a)], 1)
-    v = np.concatenate([at + lip * r1 + (0, h, 0), at + lip * r1 * 0.86 + (0, h, 0), at + lip * r0 * 0.8 + (0, h * 0.35, 0), at + lip * 0.001 + (0, h * 0.35, 0)])
-    m.put(v, rows_faces(n, 3)[:, ::-1], 'dark', grey=np.repeat([1.1, 0.9, 0.5, 0.4], n))
-    for t in hoops:
-        r = bulge(t) * 1.035
-        q = np.linspace(0, math.tau, n * 2 + 1)
-        ring = np.stack([np.sin(q) * r, 0 * q, np.cos(q) * r], 1) + at + (0, t * h, 0)
-        nn = np.stack([np.sin(q), 0 * q, np.cos(q)], 1)
-        k = len(q)
-        m.put(np.concatenate([ring - (0, 0.035, 0), ring + (0, 0.035, 0)]), [(i, i + 1, k + i + 1, k + i) for i in range(k - 1)], 'iron', np.tile(nn, (2, 1)))
 
 
 def table(m, rng):
