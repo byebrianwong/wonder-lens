@@ -277,8 +277,7 @@ kbd { display: inline-block; font-family: var(--sans); font-size: 0.72em; paddin
   /* room for one card: a stack would cover the toasts and the caption */
   .hud.touch .cards .card:not(:last-child) { display: none; }
   .hud.touch .toasts { left: var(--edge-l); top: calc(var(--pad) + 64px); transform: none; align-items: flex-start; z-index: 1; width: max-content; max-width: calc(50vw - var(--reticle) / 2 - var(--edge-l) - 14px); }
-  /* display and background: the request toast also matches the loading card's .request rule, which would split it in two columns */
-  .hud.touch .toast { display: block; background: rgba(10,12,18,0.55); border-radius: 18px; line-height: 1.25; }
+  .hud.touch .toast { border-radius: 18px; line-height: 1.25; }
 }
 /* a phone on its side: the same places, with everything smaller */
 @media (max-height: 520px) and (orientation: landscape) {
