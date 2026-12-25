@@ -12,6 +12,12 @@ export const LANDSCAPE = {
   smallLandscape: { viewport: { width: 667, height: 375 } },
 };
 
+/** A tablet on its side: a small one and a larger one. */
+export const TABLET = {
+  tablet: { viewport: { width: 1024, height: 768 } },
+  largeTablet: { viewport: { width: 1180, height: 820 } },
+};
+
 /**
  * A window-sized box that stands in for the game's #ui layer, so the overlay screens
  * (which are positioned to fill #ui) lay out the same way they do in the game.
