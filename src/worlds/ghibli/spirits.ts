@@ -23,6 +23,7 @@ export interface NoFace extends Character {
 // No-Face: tall and soft-shouldered, widening to a robe that trails on the floor. The Radish Spirit: a huge white radish.
 const NOFACE: Array<[number, number]> = [[4.6, 0], [4.5, 0.42], [4.2, 0.68], [3.7, 0.76], [3.0, 0.78], [2.2, 0.86], [1.4, 1.0], [0.6, 1.16], [0.12, 1.28], [0.0, 0]];
 
+export const MASK_LOOK: Look = { mask: 0xe9e6de, mark: 0x6d5284, eye: 0x120e18, line: 0x2a2230 };
 type At = [number, number, number];
 const SHOULDER = (s: number): At => [s * 0.74, 3.3, 0.05];
 
@@ -53,14 +54,13 @@ export function makeNoFace(): NoFace {
     pieces.push({ model: 'noface_arm', look: { arm: 0x15161e, hand: 0x2e2e3a }, at: SHOULDER(s), mirror: s < 0, joint: (p) => { const k = band(p.y, 2.47, 2.63); return [[`shoulder${s}`, k], [`elbow${s}`, 1 - k]]; } });
   }
   skinModels(rig, pieces, { rim: 0.6, self: 0.04 });
-  const maskLook: Look = { mask: 0xe9e6de, mark: 0x6d5284, eye: 0x120e18, line: 0x2a2230 };
   const onBone = (bone: string, obj: THREE.Object3D, at: THREE.Vector3) => {
     obj.position.copy(at).sub(new THREE.Vector3().setFromMatrixPosition(B[bone].matrixWorld));
     B[bone].add(obj);
     return obj;
   };
   const maskObj = new THREE.Group();
-  for (const x of modelParts('noface_mask', maskLook)) maskObj.add(new THREE.Mesh(x.geometry, mask));
+  for (const x of modelParts('noface_mask', MASK_LOOK)) maskObj.add(new THREE.Mesh(x.geometry, mask));
   onBone('top', maskObj, face.clone().add(new THREE.Vector3(0, 0, 0.1)));
   // the big mouth in his front, under the mask
   const mouth = surfaceMouth({ shape, rig, weights, top: pY(2.95), drop: pY(1.9) - pY(2.95), halfWidth: 0.95, tex: grinTexture(), lift: 0.05, curl: 0.03 });
@@ -124,6 +124,11 @@ export function makeNoFace(): NoFace {
 // ---------------- Radish Spirit ----------------
 export interface RadishSpirit extends Character { bow(): void }
 
+export const RADISH_LOOK: Look = {
+  flesh: 0xe8e0cf, root: 0xd8ccb0, cheek: 0xe8a8a0, eye: 0x1c1a20, shine: 0xffffff, mouth: 0x7a3a3a, cloth: 0xb8322a, trim: 0xe0b050,
+  lacquer: 0xc23028, gold: 0xe0b050, leaf: 0x5e9a3e, leaf2: 0x7cb04c, stem: 0xa8c878,
+};
+
 export function makeRadishSpirit(): RadishSpirit {
   const g = new THREE.Group();
   const rig = new Rig(g, [
@@ -136,13 +141,9 @@ export function makeRadishSpirit(): RadishSpirit {
   /** his feet stay where they are, and the rest folds from the waist */
   const weights = (p: THREE.Vector3): Array<[string, number]> => { const chest = band(p.y, 1.8, 3.0), root = 1 - band(p.y, 0.25, 0.8); return [['root', root], ['waist', Math.max(0, 1 - chest - root)], ['chest', chest]]; };
   // he is modelled in Blender (the `spirits` kit): folds of flesh, root hairs, a lacquer bowl for a hat and a loincloth
-  const look: Look = {
-    flesh: 0xe8e0cf, root: 0xd8ccb0, cheek: 0xe8a8a0, eye: 0x1c1a20, shine: 0xffffff, mouth: 0x7a3a3a, cloth: 0xb8322a, trim: 0xe0b050,
-    lacquer: 0xc23028, gold: 0xe0b050, leaf: 0x5e9a3e, leaf2: 0x7cb04c, stem: 0xa8c878,
-  };
   skinModels(rig, [
-    { model: 'radish_body', look, at: [0, 0, 0], joint: weights },
-    ...[-1, 1].map((s): Piece => ({ model: 'radish_arm', look, at: [s * 1.1, 2.55, 0.1], mirror: s < 0, joint: `arm${s}` })),
+    { model: 'radish_body', look: RADISH_LOOK, at: [0, 0, 0], joint: weights },
+    ...[-1, 1].map((s): Piece => ({ model: 'radish_arm', look: RADISH_LOOK, at: [s * 1.1, 2.55, 0.1], mirror: s < 0, joint: `arm${s}` })),
   ], { rim: 0.5, self: 0.12 });
   const arms = [B['arm-1'], B.arm1];
   // the little red bowl he carries

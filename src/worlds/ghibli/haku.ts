@@ -1,10 +1,9 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { glow } from '../../engine/Builders';
 import { charToon, Painter } from '../../engine/Paint';
-import { sculpt, profileShape, FlexTube, taperedTube, limbGeometry, outline } from '../../engine/Rig';
+import { modelParts, type Look } from '../../engine/Models';
+import { FlexTube } from '../../engine/Rig';
 import { clamp, damp, lerp, Rng, smoothstep } from '../../engine/math';
-import { sphereFur, tealTuft } from './characterTextures';
 import type { Character } from './character';
 
 /*
@@ -295,57 +294,25 @@ interface StrandDef {
   phase: number;
 }
 
+/** The colours of his head and legs. */
+export const HAKU_LOOK: Look = {
+  fur: 0xeaf3ef, fur2: 0xcfe2de, mane: 0x4fb8a4, nose: 0x4a6a70, dark: 0x16242a, white: 0xf6f8f2, iris: 0x54c8a8, shine: 0xffffff,
+  horn: 0xe6d8b4, inner: 0xe8c8c0, tooth: 0xfaf6e8, claw: 0x5a6a70,
+};
+
 export function makeHaku(): Haku {
   const g = new THREE.Group();
   const rng = new Rng(4242);
   const shade = 0x9ea8d4;
   const white = pearlescent(charToon({ map: jadeScales(), emissive: 0x24384e, rim: 0.7, shade }));
-  const headMat = charToon({ map: sphereFur(0xeef6f1, 105, { w: 512, contrast: 0.35 }).texture(), emissive: 0x24384e, rim: 0.7, shade });
-  const teal = charToon({ map: tealTuft(), emissive: 0x143a34, rim: 0.5 });
-  const hornMat = charToon({ color: 0xf0e6c8, emissive: 0x2c2a2a, rim: 0.5 });
-  const dark = charToon({ color: 0x1a2a30, rim: 0 });
-  const ink = 0x1e2638;
-
-  // ----- head: a long, narrow dog-like head with a flat-topped snout -----
-  const head = new THREE.Group();
-  const shape = profileShape([[1.8, 0], [1.74, 0.13], [1.58, 0.21], [1.2, 0.25], [0.85, 0.28], [0.6, 0.35], [0.32, 0.45], [0.0, 0.5], [-0.32, 0.46], [-0.6, 0.3], [-0.7, 0]], {
-    depth: 0.8, // the top of the head (-z before the head is turned to face forward)
-    front: () => 0.68, // the underside of the jaw
-  });
-  const headGeo = sculpt(shape, 40, 28).rotateX(Math.PI / 2);
-  const skull = new THREE.Mesh(headGeo, headMat);
-  head.add(skull);
-  outline(skull, ink, 1.4, 0.03);
-  for (const s of [-1, 1]) {
-    // brow ridges over the eyes
-    const brow = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 10), headMat);
-    brow.scale.set(0.09, 0.06, 0.32); brow.position.set(s * 0.23, 0.235, 0.62); brow.rotation.y = s * 0.25;
-    head.add(brow);
-    // teal eyes with dark pupils, set under the brow and looking forward
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.1, 16, 12), glow(0x7fe0d0, 1.5));
-    eye.scale.set(0.8, 0.75, 1.2); eye.position.set(s * 0.31, 0.16, 0.72);
-    head.add(eye);
-    const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.05, 10, 8), dark);
-    pupil.scale.set(0.6, 1, 0.6); pupil.position.set(s * 0.355, 0.165, 0.79);
-    head.add(pupil);
-    // horns: pale and forked, rising from behind the brows and sweeping back, so they stand out against the sky
-    // from behind the head as well as from the side
-    const V = (x: number, y: number, z: number) => new THREE.Vector3(s * x, y, z);
-    const beam = new THREE.CatmullRomCurve3([V(0.17, 0.32, 0.16), V(0.3, 0.68, -0.06), V(0.46, 1.02, -0.34), V(0.58, 1.22, -0.74), V(0.64, 1.26, -1.06)]);
-    const tine = new THREE.CatmullRomCurve3([V(0.34, 0.8, -0.14), V(0.36, 1.04, -0.08), V(0.4, 1.22, -0.16)]);
-    head.add(new THREE.Mesh(mergeGeometries([taperedTube(beam, 0.09, 0.014, 18, 8), taperedTube(tine, 0.05, 0.012, 8, 6)])!, hornMat));
-    // a fin-like ear behind each eye, swept back
-    const ear = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.6, 8), teal);
-    ear.scale.set(1, 1, 0.45);
-    ear.position.set(s * 0.44, 0.24, -0.2); ear.rotation.set(-1.15, 0, -s * 0.75);
-    head.add(ear);
-    // nostril and the line of the mouth along the snout
-    const nostril = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 6), dark);
-    nostril.position.set(s * 0.08, 0.1, 1.72);
-    head.add(nostril);
-    const lip = new THREE.CatmullRomCurve3([new THREE.Vector3(s * 0.12, -0.08, 1.7), new THREE.Vector3(s * 0.22, -0.11, 1.25), new THREE.Vector3(s * 0.28, -0.1, 0.8), new THREE.Vector3(s * 0.3, -0.04, 0.55)]);
-    head.add(new THREE.Mesh(taperedTube(lip, 0.016, 0.012, 10, 5), dark));
-  }
+  // the head and legs are modelled in Blender (the `haku` kit): a long, narrow, wolf-like head with forked horns
+  const look: Look = { ...HAKU_LOOK, iris: glow(0x54c8a8, 1.1) };
+  const part = (name: string) => {
+    const o = new THREE.Group();
+    for (const x of modelParts(name, look, { rim: 0.6, self: 0.14 })) o.add(new THREE.Mesh(x.geometry, x.material));
+    return o;
+  };
+  const head = part('haku_head');
   g.add(head);
 
   // ----- body: one tube that follows the head's path -----
@@ -396,16 +363,10 @@ export function makeHaku(): Haku {
   g.add(strands.mesh);
 
   // ----- legs: upper and lower leg, three claws, a teal tuft at the elbow -----
-  const legGeoA = limbGeometry(0.09, 0.07, 0.42, 10, 6), legGeoB = limbGeometry(0.07, 0.05, 0.36, 10, 6);
-  const clawGeo = mergeGeometries([-1, 0, 1].map((i) => new THREE.ConeGeometry(0.025, 0.14, 6).rotateX(Math.PI - 0.6).translate(i * 0.05, -0.4, 0.06)))!;
   const legs = [10, 10, 44, 44].map((ring, k) => {
     const hip = new THREE.Group();
-    const upper = new THREE.Mesh(legGeoA, headMat);
-    const knee = new THREE.Group(); knee.position.y = -0.42;
-    knee.add(new THREE.Mesh(legGeoB, headMat), new THREE.Mesh(clawGeo, hornMat));
-    const tuft = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.4, 8), teal);
-    tuft.position.set(0, -0.05, -0.12); tuft.rotation.x = -2.2;
-    knee.add(tuft);
+    const upper = part('haku_leg'), knee = part('haku_shin');
+    knee.position.y = -0.42;
     hip.add(upper, knee);
     g.add(hip);
     return { hip, knee, ring, side: k % 2 ? 1 : -1, phase: k * 1.3 };
