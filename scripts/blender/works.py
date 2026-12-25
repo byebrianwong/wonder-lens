@@ -250,3 +250,14 @@ class Works(Pelt):
         if n[1] < 0:
             r, n = -r, -n
         self.roof(slots, Frame(c - e * h / 2 - r * w / 2 + n * 0.14, r, e), w, h, tw, th, round_)
+
+
+def turn(m, slot, prof, n=14, depth=1.0, at=(0, 0, 0), wave=None, grey=None):
+    """Turned about y from (height, radius) points given from the top down."""
+    y, r = np.array(prof, float).T
+    a = np.arange(n) / n * math.tau
+    R = np.outer(r, np.ones(n))
+    if wave:
+        R = R * wave(np.tile(a, (len(y), 1)), np.repeat(y[:, None], n, 1))
+    v = np.stack([R * np.sin(a), np.repeat(y[:, None], n, 1), R * np.cos(a) * depth], -1).reshape(-1, 3) + np.array(at, float)
+    m.put(v, rows_faces(n, len(y) - 1), slot, grey=None if grey is None else np.repeat(grey, n))

@@ -79,7 +79,7 @@ export function brick(color: number, seed = 611) {
   return p.texture({ repeat: [1, 1] });
 }
 
-/** Rough fieldstone blocks for the hearth and the castle's footings. One tile covers 3 x 3 units. */
+/** Rough fieldstone blocks for the castle's footings. One tile covers 3 x 3 units. */
 export function fieldstone(color: number, seed = 621) {
   const S = 256;
   const p = new Painter(S, S, seed).fill(css(color, 0.5));
@@ -334,22 +334,6 @@ export function wakeTexture() {
       g.fillStyle = `rgba(240,248,250,${(1 - t) * p.rng.range(0.2, 0.55)})`;
       g.beginPath(); g.ellipse(x, y, p.rng.range(2, 6), p.rng.range(3, 9), 0, 0, TAU); g.fill();
     }
-  }
-  return p.texture({ wrap: false });
-}
-
-/** Breakfast on a plate seen from above: two fried eggs and rashers of bacon (a disc: centre of the canvas). */
-export function breakfastPlate() {
-  const S = 128, c = S / 2;
-  const p = new Painter(S, S, 751).fill('#f4f0e6');
-  const g = p.g;
-  g.strokeStyle = '#3a6aa8'; g.lineWidth = 4; g.beginPath(); g.arc(c, c, 58, 0, TAU); g.stroke();
-  g.fillStyle = '#b84a32';
-  for (const [x, y, r] of [[c - 18, c + 18, 0.4], [c + 4, c + 26, -0.2]] as const) { g.save(); g.translate(x, y); g.rotate(r); g.fillRect(-20, -6, 40, 12); g.fillStyle = '#f0c8a8'; g.fillRect(-20, -2, 40, 3); g.fillStyle = '#b84a32'; g.restore(); }
-  for (const [x, y] of [[c - 14, c - 12], [c + 18, c - 2]]) {
-    g.fillStyle = '#fffcf2'; g.beginPath(); g.ellipse(x, y, 18, 15, 0.3, 0, TAU); g.fill();
-    g.fillStyle = '#f6b81e'; g.beginPath(); g.arc(x, y, 7, 0, TAU); g.fill();
-    g.fillStyle = 'rgba(255,255,255,0.6)'; g.beginPath(); g.arc(x - 2, y - 2, 2, 0, TAU); g.fill();
   }
   return p.texture({ wrap: false });
 }

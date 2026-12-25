@@ -10,7 +10,7 @@ import numpy as np
 
 from kit import smooth_path
 from pelt import ball_rays, rows_faces, smooth, unit
-from works import Works, X, Y, Z
+from works import Works, X, Y, Z, turn
 
 BELL = [(2.6, 0), (2.55, 0.28), (2.42, 0.52), (2.2, 0.72), (1.85, 0.9), (1.4, 1.02), (0.95, 1.05), (0.5, 0.96), (0.18, 0.75), (0.0, 0.45), (-0.1, 0)]
 HEAD = [(0.46, 0), (0.42, 0.22), (0.3, 0.36), (0.1, 0.42), (-0.08, 0.42), (-0.2, 0.34), (-0.26, 0)]
@@ -23,17 +23,6 @@ def path(profile, n):
     s = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))])
     t = np.linspace(0, s[-1], n + 1)
     return np.interp(t, s, p[:, 1]), np.maximum(0, np.interp(t, s, p[:, 0]))
-
-
-def turn(m, slot, prof, n=14, depth=1.0, at=(0, 0, 0), wave=None, grey=None):
-    """Turned about y from (height, radius) points given from the top down."""
-    y, r = np.array(prof, float).T
-    a = np.arange(n) / n * math.tau
-    R = np.outer(r, np.ones(n))
-    if wave:
-        R = R * wave(np.tile(a, (len(y), 1)), np.repeat(y[:, None], n, 1))
-    v = np.stack([R * np.sin(a), np.repeat(y[:, None], n, 1), R * np.cos(a) * depth], -1).reshape(-1, 3) + np.array(at, float)
-    m.put(v, rows_faces(n, len(y) - 1), slot, grey=None if grey is None else np.repeat(grey, n))
 
 
 def segments(m, y0, y1, r0, r1, count, n=14):

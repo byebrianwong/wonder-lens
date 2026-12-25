@@ -324,7 +324,7 @@ export function buildMeadow(ctx: SetContext): BuiltSet {
   let thLastZ = thZ(-1500);
 
   // ---------------------------------------------------------------- the room, Calcifer, and their lights
-  const room = buildCastleRoom(new Rng(1767));
+  const room = buildCastleRoom();
   group.add(room.group);
   const cal = makeCalcifer();
   cal.group.position.copy(room.calcifer.pos);
