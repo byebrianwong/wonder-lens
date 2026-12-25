@@ -25,7 +25,7 @@ const preview: Preview = {
     backgrounds: { disable: true },
   },
   // worlds and props are built in one go, so the Blender models are fetched before any story
-  loaders: [async () => { await Promise.all([loadModels(), loadBakes(['cafe'])]); return {}; }],
+  loaders: [async () => { await Promise.all([loadModels(), loadBakes(['cafe', 'bedroom'])]); return {}; }],
   beforeEach() {
     Math.random = seededRandom(20260927);
   },

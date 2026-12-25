@@ -45,7 +45,7 @@ const data = await page.evaluate((name) => {
     }
   };
   const walk = (o) => {
-    if (people.has(o)) return;
+    if (people.has(o) || o.userData.noBake) return;
     if (o.layersOf) { // copies of a model: every one of them, in full
       for (const m of o.layersOf[0]) for (const at of o.copies) add(m, m.material, new M().multiplyMatrices(o.matrixWorld, at));
       return;

@@ -32,6 +32,17 @@ ROOMS = {
         'outside': (2.0, 3.6),
         'eye': (0.0, 4.2, -297.0),  # above the floor, which is added from the dump
     },
+    'bedroom': {
+        'sun': ((0.05, 0.16, -1.0), (1.0, 0.323, 0.117), 2.55),
+        'mute': 0.45,  # how far to grey the colours light bounces off, or red walls turn everything red
+        'fill': (0.22, 0.15, 0.1),  # a little light everywhere, so the far corners can still be read
+        'lamps': (2.0, 42.0),
+        'outside': (1.0, 1.0),
+        'sky': ((1.0, 0.5, 0.24), 6.0),  # what is seen through the window: colour, strength
+        # a lamp that can be switched off gets a picture of its own: place, colour, strength (as a three.js point light)
+        'lamp': ((-9.4, 23.2, -482.6), (1.0, 0.392, 0.279), 36.0),
+        'eye': (0.0, 4.5, -486.0),
+    },
 }
 
 
@@ -39,9 +50,10 @@ def read(part, key, width):
     return np.frombuffer(base64.b64decode(part[key]), np.float32).reshape(-1, width).copy()
 
 
-def solid(name, part, material):
+def solid(name, part, material, mute=0.0):
     """One mesh from a list of triangles, with its colours and light-picture coordinates."""
     pos, col = read(part, 'pos', 3), read(part, 'col', 3)
+    col += (col @ np.float32([0.2126, 0.7152, 0.0722])[:, None] - col) * mute
     n = len(pos)
     me = bpy.data.meshes.new(name)
     me.vertices.add(n)
@@ -133,6 +145,7 @@ def main():
     p.add_argument('--samples', type=int, default=40)
     a = p.parse_args()
     room = ROOMS[a.room]
+    os.makedirs(OUT, exist_ok=True)
     with open(a.dump) as f:
         things, lights, patches = json.load(f)
 
@@ -143,7 +156,11 @@ def main():
     scene.cycles.max_bounces = scene.cycles.diffuse_bounces = 6
     scene.cycles.sample_clamp_indirect = 6
     scene.view_settings.view_transform = 'Standard'
-    scene.world = bpy.data.worlds.new('dark')
+    scene.world = bpy.data.worlds.new('sky')
+    scene.world.use_nodes = True
+    sky = scene.world.node_tree.nodes['Background'].inputs
+    sky_colour, sky_strength = room.get('sky', ((0, 0, 0), 0))
+    sky[0].default_value, sky[1].default_value = (*sky_colour, 1), 0
 
     glow = {}
 
@@ -156,13 +173,15 @@ def main():
         glow[len(glow)] = (mix.inputs[3], mix.inputs[2])
         return e.outputs[0]
 
-    solid('things', things, shader('paint', paint))
-    walls = solid('walls', patches, shader('walls', paint))
+    solid('things', things, shader('paint', paint), room.get('mute', 0))
+    walls = solid('walls', patches, shader('walls', paint), room.get('mute', 0))
     # lamps are the small lights, painted views the big ones: tell them apart by the size of their triangles
     tri = read(lights, 'pos', 3).reshape(-1, 3, 3)
     big = np.linalg.norm(np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]), axis=1) > 20
     for name, pick, k in (('lamps', ~big, room['lamps']), ('outside', big, room['outside'])):
         part = {key: base64.b64encode(read(lights, key, 9)[pick].tobytes()).decode() for key in ('pos', 'col')}
+        if not pick.any():
+            continue
         solid(name, {**part, 'uv': ''}, shader(name, shine))
         for socket, value in zip(list(glow.values())[-1], k):
             socket.default_value = value
@@ -188,7 +207,14 @@ def main():
         bpy.ops.object.bake(type='DIFFUSE', pass_filter=passes, margin=2, margin_type='EXTEND', use_clear=True)
         return pixels(node.image)
 
-    emitters = [bpy.data.objects[n] for n in ('lamps', 'outside')]
+    emitters = [bpy.data.objects[n] for n in ('lamps', 'outside') if n in bpy.data.objects]
+    lamp = None
+    if 'lamp' in room:
+        at, tint, power = room['lamp']
+        lamp = bpy.data.objects.new('lamp', bpy.data.lights.new('lamp', 'POINT'))
+        lamp.data.color, lamp.data.energy, lamp.data.shadow_soft_size = tint, power * 4 * np.pi, 0.5
+        lamp.location, lamp.hide_render = at, True
+        scene.collection.objects.link(lamp)
     # the sun's bounced light only (its direct light is live in the game), then everything the lamps and the sky give
     for o in emitters:
         o.hide_render = True
@@ -196,11 +222,22 @@ def main():
     for o in emitters:
         o.hide_render = False
     sun.hide_render = True
+    sky[1].default_value = sky_strength
     light = light + bake({'DIRECT', 'INDIRECT'})
+    if lamp:
+        for o in emitters:
+            o.hide_render = True
+        sky[1].default_value = 0
+        lamp.hide_render = False
+        alone = denoise(scene, bake({'DIRECT', 'INDIRECT'}))
+        save(alone * np.pi, LIGHT_MAX, os.path.join(OUT, f'{a.room}.lamp.webp'), 88)
+        for o in emitters:
+            o.hide_render = False
+        sky[1].default_value = sky_strength
     sun.hide_render = False
 
     light = denoise(scene, light)
-    os.makedirs(OUT, exist_ok=True)
+    light += np.float32(room.get('fill', (0, 0, 0))) / np.pi
     # three.js adds a light picture to the light arriving, which is pi times what a white surface sends back
     save(light * np.pi, LIGHT_MAX, os.path.join(OUT, f'{a.room}.light.webp'), 88)
 

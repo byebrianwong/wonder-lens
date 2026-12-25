@@ -23,6 +23,13 @@ const LOOKS: Record<string, Record<string, Look>> = {
     cafe_window: { wood, trim: 0x9a6232 },
     beam: { wood, metal: brass },
   },
+  room: {
+    bookcase: { wood: 0x6a3c24, back: 0x4a2a18, trim: 0x86502e, book1: 0x7a2420, book2: 0x2f5a44, book3: 0xb88a48, book4: 0x34466a, gilt: brass, jar: 0x3a7a80 },
+    tv_set: { wood: 0x6a3c24, panel: 0x86502e, metal: 0xc8c4bc, dark: 0x1c1a18 },
+    quilt: { cloth: 0xb83028, sheet: 0xf4ead8 },
+    window_leaf: { paint: 0xf4ead8, metal: brass },
+    curtain_pole: { metal: brass },
+  },
   home: {
     wardrobe: { wood: 0x7a4428, trim: 0x945832, panel: 0x86502e, metal: brass },
     dresser: { wood: 0x7a4428, panel: 0x945832, top: 0x5e3420, metal: brass, glass: 0xc8d0cc },

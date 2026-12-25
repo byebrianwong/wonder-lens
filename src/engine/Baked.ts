@@ -19,7 +19,13 @@ const LIGHT_MAX = 6, ROOM_MAX = 4;
 export const LIGHT_SIZE = 1024;
 const DENSITY = 11;
 
-export interface Bake { light: THREE.Texture; room: THREE.Texture }
+export interface Bake {
+  light: THREE.Texture; room: THREE.Texture;
+  /** the light of one lamp on its own (`<room>.lamp.webp`), for a lamp that can be switched off */
+  lamp?: THREE.Texture;
+  /** how bright that lamp is now, 0..1 */
+  lampOn: { value: number };
+}
 const bakes = new Map<string, Bake>();
 const loading = new Map<string, Promise<void>>();
 
@@ -43,11 +49,16 @@ async function read(name: string) {
     return new THREE.TextureLoader().loadAsync(url);
   };
   const [light, room] = await Promise.all([get('light'), get('room')]);
-  light.colorSpace = room.colorSpace = THREE.SRGBColorSpace;
-  light.channel = 1;
-  light.generateMipmaps = false; light.minFilter = THREE.LinearFilter; // (its patches lie side by side, and would bleed)
+  const lamp = FILES[`../bakes/${name}.lamp.webp`] ? await get('lamp') : undefined;
+  room.colorSpace = THREE.SRGBColorSpace;
+  for (const t of [light, lamp]) {
+    if (!t) continue;
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.channel = 1;
+    t.generateMipmaps = false; t.minFilter = THREE.LinearFilter; // (its patches lie side by side, and would bleed)
+  }
   room.mapping = THREE.EquirectangularReflectionMapping;
-  bakes.set(name, { light, room });
+  bakes.set(name, { light, room, lamp, lampOn: { value: 1 } });
 }
 
 /** The room a picture was taken in: reflections are shifted as if they came from its walls. */
@@ -58,13 +69,15 @@ export interface BakedOpts extends THREE.MeshStandardMaterialParameters {
   patch?: boolean;
   /** how much stronger than the world's sun the sun is in here (as it was for the light picture) */
   sun?: number;
+  /** how much of the sun shines back off the surface, 0..1; turn it down where the sun is low and ahead, or it dazzles */
+  glint?: number;
   /** wood grain laid on by world position, for models without texture coordinates */
   grain?: THREE.Texture;
 }
 
 /** A material lit by a room's pictures and the live sun. */
 export function bakedMaterial(name: string, box: RoomBox, o: BakedOpts) {
-  const { patch = false, sun = 1, grain, ...rest } = o;
+  const { patch = false, sun = 1, glint = 1, grain, ...rest } = o;
   const b = bakes.get(name);
   const m = new THREE.MeshStandardMaterial(rest);
   m.userData.baked = patch ? name : undefined;
@@ -76,8 +89,8 @@ export function bakedMaterial(name: string, box: RoomBox, o: BakedOpts) {
   m.onBeforeCompile = (sh) => {
     let f = sh.fragmentShader;
     if (b) {
-      Object.assign(sh.uniforms, { roomMin: { value: box.min }, roomMax: { value: box.max }, roomEye: { value: box.eye }, sunGain: { value: sun } });
-      f = f.replace('#include <envmap_physical_pars_fragment>', `uniform vec3 roomMin; uniform vec3 roomMax; uniform vec3 roomEye; uniform float sunGain;\n${THREE.ShaderChunk.envmap_physical_pars_fragment.replace(
+      Object.assign(sh.uniforms, { roomMin: { value: box.min }, roomMax: { value: box.max }, roomEye: { value: box.eye }, sunGain: { value: sun }, sunGlint: { value: glint } });
+      f = f.replace('#include <envmap_physical_pars_fragment>', `uniform vec3 roomMin; uniform vec3 roomMax; uniform vec3 roomEye; uniform float sunGain; uniform float sunGlint;\n${THREE.ShaderChunk.envmap_physical_pars_fragment.replace(
         'reflectVec = transformDirectionByInverseViewMatrix( reflectVec, viewMatrix );', /* glsl */ `
           reflectVec = transformDirectionByInverseViewMatrix( reflectVec, viewMatrix );
           {
@@ -90,9 +103,16 @@ export function bakedMaterial(name: string, box: RoomBox, o: BakedOpts) {
           .replace('#if ( NUM_POINT_LIGHTS > 0 ) && defined( RE_Direct )', '#if 0')
           .replace('#if ( NUM_HEMI_LIGHTS > 0 )', '#if 0')
           .replace('getDirectionalLightInfo( directionalLight, directLight );', 'getDirectionalLightInfo( directionalLight, directLight ); directLight.color *= sunGain;'));
+      f = f.replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.directSpecular *= sunGlint;');
+      const lamp = patch && b.lamp;
+      if (lamp) {
+        Object.assign(sh.uniforms, { lampMap: { value: lamp }, lampOn: b.lampOn });
+        f = f.replace('#include <common>', '#include <common>\nuniform sampler2D lampMap; uniform float lampOn;');
+      }
       if (patch) f = f.replace('#include <lights_fragment_maps>', /* glsl */ `
         #include <lights_fragment_maps>
         iblIrradiance = vec3( 0.0 );
+        ${lamp ? `irradiance += texture2D( lampMap, vLightMapUv ).rgb * ${LIGHT_MAX.toFixed(1)} * lampOn;` : ''}
         // corners the light does not reach do not shine either
         radiance *= smoothstep( 0.0, 1.1, dot( irradiance, vec3( 0.333 ) ) );`);
     }
@@ -112,14 +132,14 @@ export function bakedMaterial(name: string, box: RoomBox, o: BakedOpts) {
     }
     sh.fragmentShader = f;
   };
-  const key = `baked${b ? 1 : 0}${patch ? 1 : 0}${grain ? 1 : 0}`;
+  const key = `baked${b ? 1 : 0}${patch ? 1 : 0}${grain ? 1 : 0}${patch && b?.lamp ? 1 : 0}`;
   m.customProgramCacheKey = () => key;
   return m;
 }
 
 /**
- * Give every flat face of some boxes (and flat shapes, which face +z) that looks into a room its own patch of the light picture (texture coordinates
- * `uv1`). Faces that look elsewhere take the `outside` material. The same boxes in the same order always get the same
+ * Give every flat face of some boxes (and flat shapes, which face +z) that looks into a room its own patch of the
+ * light picture (texture coordinates `uv1`). Faces that look elsewhere take the `outside` material. The same boxes in the same order always get the same
  * patches, so the picture made by scripts/bake/ fits; if a room's walls change, bake it again.
  */
 export function layLight(boxes: Array<THREE.Mesh<THREE.BoxGeometry | THREE.ShapeGeometry, THREE.Material>>, room: RoomBox, outside: (m: THREE.Material) => THREE.Material) {
