@@ -186,7 +186,7 @@ export async function submit(kv: Kv, photos: PhotoStore, body: SubmitBody, ip: s
   if (!name) return { ok: false, error: 'name', message: 'Please choose another name (up to 16 letters, numbers or spaces).' };
   const day = new Date(now).toISOString().slice(0, 10);
   const underLimit = (await kv.hit(K.checks(day), 2 * 24 * 3600)) <= claudeDailyLimit();
-  const checked = await review(name, jpegs, underLimit);
+  const checked = await review(name, jpegs.map((jpeg, i) => ({ jpeg, caption: sent[i].subject })), underLimit);
   if (!checked.nameOk) return { ok: false, error: 'name', message: 'Please choose another name.' };
 
   // 4. store the photos. Rejected images are thrown away; only the reason is kept for /admin.html.
