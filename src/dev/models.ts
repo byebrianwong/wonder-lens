@@ -17,6 +17,12 @@ const LOOKS: Record<string, Record<string, Look>> = {
     coat_stand: { wood },
     globe_lamp: { metal: brass, globe: 0xfff0c8 },
   },
+  cafe: {
+    coffee_machine: { body: 0x8a1c18, metal: 0xc8c4bc, trim: brass, dark: 0x1c1a18, wood, china: 0xf4efe4 },
+    counter_case: { wood: 0x6a3420, trim: 0x8a4a2c, top: 0xe0d6c4, metal: brass, china: 0xf4efe4, crust: 0xc8843a, fruit: 0xb01828 },
+    cafe_window: { wood, trim: 0x9a6232 },
+    beam: { wood, metal: brass },
+  },
   home: {
     wardrobe: { wood: 0x7a4428, trim: 0x945832, panel: 0x86502e, metal: brass },
     dresser: { wood: 0x7a4428, panel: 0x945832, top: 0x5e3420, metal: brass, glass: 0xc8d0cc },

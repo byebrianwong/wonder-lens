@@ -2,12 +2,13 @@ import * as THREE from 'three';
 import { box, cyl, glow, mesh, type Placement } from '../../../engine/Builders';
 import { model, placeModel } from '../../../engine/Models';
 import { charToon, Painter, repeatUV } from '../../../engine/Paint';
+import { bakedMaterial, layLight, type BakedOpts, type RoomBox } from '../../../engine/Baked';
 import { Rng, TAU, clamp, lerp, smoothstep } from '../../../engine/math';
 import { SETS, Y } from '../layout';
 import { optimize, type BuiltSet, type SetContext } from '../common';
 import { tiled } from '../buildings';
 import { bistroChairs, bistroTables, rooftopBackdrop, toonE } from '../props';
-import { css, damask, lettering, mosaic, panelling, PAL, plaster } from '../textures';
+import { css, damask, lettering, mosaic, mosaicRelief, panelling, panellingRelief, PAL, plaster, woodGrain } from '../textures';
 import { lightShaft } from '../lens';
 
 /** Café hall and giant room, in world z. */
@@ -142,54 +143,86 @@ export function buildCafe(ctx: SetContext): Cafe {
   const ceilM = new THREE.MeshLambertMaterial({ map: damask(0x7a2a1a, 0xc89a48, 113) });
   const wood = charToon({ color: 0x4a2a18, rim: 0.3, emissive: new THREE.Color(0x1a0a04) });
   const brass = charToon({ color: 0xd8a848, rim: 0.6, emissive: new THREE.Color(0x3a2808) });
-  const zinc = silverMaterial();
   const globe = glow(0xffe0a0, 1.7);
 
+  // the hall is lit by pictures made in Blender (scripts/bake/), and its polished surfaces reflect the room
+  const room: RoomBox = { min: new THREE.Vector3(x0 - HW + 0.2, y0, zA + 0.25), max: new THREE.Vector3(x0 + HW - 0.2, y0 + H, zF - 0.25), eye: new THREE.Vector3(x0, y0 + 4.2, hallZ) };
+  const grain = woodGrain();
+  const lit = (o: BakedOpts) => bakedMaterial('cafe', room, { sun: 2.2, ...o });
+  const tileRelief = mosaicRelief(), panelRelief = panellingRelief();
+  const paintedOn = (of: THREE.Material) => (color: number) => ({ color, of });
+  const hall = {
+    floor: lit({ map: floorM.map, bumpMap: tileRelief, bumpScale: 1.2, roughnessMap: tileRelief, roughness: 1, patch: true }),
+    dado: lit({ map: dado.map, bumpMap: panelRelief, bumpScale: 3, roughness: 0.38, patch: true }),
+    upper: lit({ map: upper.map, bumpMap: upper.map, bumpScale: 0.6, roughness: 0.85, patch: true }),
+    ceiling: lit({ map: ceilM.map, roughness: 0.6, patch: true }),
+    /** furniture: varnished wood, polished metal, leather, china, glass bottles */
+    wood: paintedOn(lit({ roughness: 0.32, grain, vertexColors: true })),
+    metal: paintedOn(lit({ roughness: 0.25, metalness: 1, vertexColors: true })),
+    leather: paintedOn(lit({ roughness: 0.46, vertexColors: true })),
+    gloss: paintedOn(lit({ roughness: 0.13, vertexColors: true })),
+  };
+  const brassRail = lit({ color: 0xd8a848, metalness: 1, roughness: 0.26 });
+  const plain = new Map<THREE.Material, THREE.Material>([[hall.floor, floorM], [hall.dado, dado], [hall.upper, upper], [hall.ceiling, ceilM]]);
+  const boxes: Array<THREE.Mesh<THREE.BoxGeometry | THREE.ShapeGeometry, THREE.Material>> = [];
+  /** a wall, floor or ceiling of the hall; they all stop the sun, so it only comes in at the windows */
+  const wall = (...a: Parameters<typeof tiled>) => {
+    const m = tiled(...a) as THREE.Mesh<THREE.BoxGeometry, THREE.Material>;
+    m.castShadow = m.receiveShadow = true;
+    boxes.push(m); arch.add(m);
+  };
+
   // ---------- the hall ----------
-  const floor = tiled(HW * 2, 0.4, hallD + 0.4, floorM, 3, 3, x0, y0 - 0.2, hallZ); floor.receiveShadow = true; arch.add(floor);
+  wall(HW * 2, 0.4, hallD + 0.4, hall.floor, 3, 3, x0, y0 - 0.2, hallZ);
   // left and right walls: dark red panelling below, mustard plaster above
   for (const s of [-1, 1]) {
-    const dw = tiled(0.4, 3.2, hallD, dado, 3, 3.2, x0 + s * HW, y0 + 1.6, hallZ); dw.receiveShadow = true; arch.add(dw);
-    if (s < 0) { const uw = tiled(0.4, H - 3.2, hallD, upper, 4, 4, x0 + s * HW, y0 + 3.2 + (H - 3.2) / 2, hallZ); uw.receiveShadow = true; arch.add(uw); }
+    wall(0.4, 3.2, hallD, hall.dado, 3, 3.2, x0 + s * HW, y0 + 1.6, hallZ);
+    if (s < 0) wall(0.4, H - 3.2, hallD, hall.upper, 4, 4, x0 + s * HW, y0 + 3.2 + (H - 3.2) / 2, hallZ);
   }
   // the right wall has tall windows onto a painted, sunlit street
   {
     const winN = 5, step = hallD / winN;
-    for (let i = 0; i <= winN; i++) { const pier = tiled(0.5, H - 3.2, 2.4, upper, 4, 4, x0 + HW, y0 + 3.2 + (H - 3.2) / 2, zF - i * step); pier.castShadow = true; arch.add(pier); }
-    arch.add(tiled(0.5, 1.2, hallD, upper, 4, 4, x0 + HW, y0 + H - 0.6, hallZ));
+    for (let i = 0; i <= winN; i++) wall(0.5, H - 4.4, 2.4, hall.upper, 4, 4, x0 + HW, y0 + 3.2 + (H - 4.4) / 2, zF - i * step);
+    wall(0.5, 1.2, hallD, hall.upper, 4, 4, x0 + HW, y0 + H - 0.6, hallZ);
     const back = mesh(new THREE.PlaneGeometry(hallD * 1.2, 16), new THREE.MeshBasicMaterial({ map: rooftopBackdrop({ top: '#e8d8a0', bottom: '#f8e0b0', roofs: '#c8a878', lit: 0.1, seed: 115 }), fog: false }), x0 + HW + 9, y0 + 6, hallZ);
     back.rotation.y = -Math.PI / 2; decor.add(back);
+    const frames: Placement[] = [];
     for (let i = 0; i < winN; i++) {
       const z = zF - (i + 0.5) * step;
-      // glazing bars and lettering on the glass
-      for (let k = -1; k <= 1; k++) decor.add(box(0.08, H - 4.6, 0.08, wood, x0 + HW, y0 + 3.2 + (H - 4.4) / 2, z + k * (step - 2.4) / 4));
-      decor.add(box(0.08, 0.08, step - 2.4, wood, x0 + HW, y0 + 5.6, z));
+      frames.push({ x: x0 + HW, y: y0 + 3.2, z, scale: 1, rot: -Math.PI / 2 });
       // sunlight pouring in through each window and across the floor
       decor.add(lightShaft(new THREE.Vector3(x0 + HW + 0.5, y0 + H - 2, z + 1.5), new THREE.Vector3(x0 + HW - 9, y0, z - 2.5), 4.2, 0xffd8a0, 0.13));
     }
+    decor.add(placeModel('cafe_window', { wood: hall.wood(0x4a2a18), trim: hall.wood(0x6a3c22) }, frames, { receiveShadow: true, ranges: [40] }));
   }
   // front wall with the door (we come in from the grocer's back door) and back wall with the great arch
   for (const [z, open] of [[zF, 3.2], [zA, 7]] as const) {
     for (const s of [-1, 1]) {
       const w = HW - open;
-      arch.add(tiled(w, 3.2, 0.5, dado, 3, 3.2, x0 + s * (open + w / 2), y0 + 1.6, z));
-      arch.add(tiled(w, H - 3.2, 0.5, upper, 4, 4, x0 + s * (open + w / 2), y0 + 3.2 + (H - 3.2) / 2, z));
+      wall(w, 3.2, 0.5, hall.dado, 3, 3.2, x0 + s * (open + w / 2), y0 + 1.6, z);
+      wall(w, H - 3.2, 0.5, hall.upper, 4, 4, x0 + s * (open + w / 2), y0 + 3.2 + (H - 3.2) / 2, z);
     }
   }
-  arch.add(tiled(6.4, H - 7, 0.5, upper, 4, 4, x0, y0 + 7 + (H - 7) / 2, zF));
+  wall(6.4, H - 7, 0.5, hall.upper, 4, 4, x0, y0 + 7 + (H - 7) / 2, zF);
   {
     // the arch into the giant room: a round head, gilded
     const shape = new THREE.Shape();
     shape.moveTo(-7, 0); shape.lineTo(-7, H); shape.lineTo(7, H); shape.lineTo(7, 0); shape.lineTo(5.6, 0); shape.lineTo(5.6, 3.2);
     shape.absarc(0, 3.2, 5.6, 0, Math.PI, false); shape.lineTo(-5.6, 0); shape.closePath();
     const a = mesh(new THREE.ExtrudeGeometry(shape, { depth: 0.6, bevelEnabled: false }), upper, x0, y0, zA - 0.3);
-    arch.add(a);
-    const rim = mesh(new THREE.TorusGeometry(5.6, 0.22, 8, 32, Math.PI), brass, x0, y0 + 3.2, zA + 0.32); decor.add(rim);
-    for (const s of [-1, 1]) decor.add(box(0.44, 3.2, 0.44, brass, x0 + s * 5.6, y0 + 1.6, zA + 0.32));
+    a.castShadow = true; arch.add(a);
+    // its face towards the hall takes the hall's light
+    const face = new THREE.Mesh<THREE.ShapeGeometry, THREE.Material>(repeatUV(new THREE.ShapeGeometry(shape, 24), 0.25, 0.25) as THREE.ShapeGeometry, hall.upper);
+    face.position.set(x0, y0, zA + 0.31); boxes.push(face); arch.add(face);
+    const rim = mesh(new THREE.TorusGeometry(5.6, 0.22, 8, 32, Math.PI), brassRail, x0, y0 + 3.2, zA + 0.32); decor.add(rim);
+    for (const s of [-1, 1]) decor.add(box(0.44, 3.2, 0.44, brassRail, x0 + s * 5.6, y0 + 1.6, zA + 0.32));
   }
   // ceiling with mouldings
-  const ceil = tiled(HW * 2, 0.4, hallD, ceilM, 2, 2, x0, y0 + H + 0.2, hallZ); arch.add(ceil);
-  for (let z = zF - 6; z > zA; z -= 12) decor.add(box(HW * 2, 0.35, 0.5, brass, x0, y0 + H - 0.15, z));
+  wall(HW * 2, 0.4, hallD, hall.ceiling, 2, 2, x0, y0 + H + 0.2, hallZ);
+  layLight(boxes, room, (m) => plain.get(m) ?? m);
+  const beams: Placement[] = [];
+  for (let z = zF - 6; z > zA; z -= 12) beams.push({ x: x0, y: y0 + H, z, scale: 1, rot: 0 });
+  decor.add(placeModel('beam', { wood: hall.wood(0x5a2c18), metal: hall.metal(0xd8a848) }, beams, { receiveShadow: true, castShadow: false }));
 
   // ---------- the bar along the left ----------
   const barZ0 = -262, barZ1 = -318, barX = x0 - 5.2;
@@ -198,36 +231,36 @@ export function buildCafe(ctx: SetContext): Cafe {
     // bays of panelled bar under a metal top, their fronts to the room; the stools stand along the foot rail
     const bays = 23, bay = len / bays, k = bay / 1.6;
     const row = (step: number, from: number, f: (z: number, i: number) => Placement) => { const out: Placement[] = []; for (let z = barZ0 - from, i = 0; z > barZ1 + 0.1; z -= step, i++) out.push(f(z, i)); return out; };
-    decor.add(placeModel('bar_front', { wood: 0x5a2416, panel: 0x6e2c1a, trim: 0x7a3820, top: 0xcfc6b4, metal: 0xd8a848 },
+    decor.add(placeModel('bar_front', { wood: hall.wood(0x5a2416), panel: hall.wood(0x6e2c1a), trim: hall.wood(0x7a3820), top: hall.metal(0xcfc6b4), metal: hall.metal(0xd8a848) },
       row(bay, bay / 2, (z) => ({ x: barX + 0.36, y: y0, z, scale: k, rot: Math.PI / 2 })), { self: 0.12, castShadow: false, receiveShadow: true }));
     // a raised duckboard behind the bar, so whoever serves stands tall over the zinc
     decor.add(box(2.6, 0.35, len, charToon({ color: 0x5a3a24, rim: 0.2 }), barX - 2.0, y0 + 0.17, zc));
-    decor.add(placeModel('stool_bar', { seat: 0xa02420, metal: 0xd8a848 }, row(3.6, 3, (z) => ({ x: barX + 1.75, y: y0, z, scale: 1.5, rot: z })).slice(0, -1), { self: 0.12, receiveShadow: true }));
+    decor.add(placeModel('stool_bar', { seat: hall.leather(0xa02420), metal: hall.metal(0xd8a848) }, row(3.6, 3, (z) => ({ x: barX + 1.75, y: y0, z, scale: 1.5, rot: z })).slice(0, -1), { self: 0.12, receiveShadow: true }));
     // back bar: shelves of bottles and a long mirror with a gilt frame
     const shelf = len / 18;
     const shelves = row(shelf, shelf / 2, (z) => ({ x: x0 - HW + 0.42, y: y0 + 1.5, z, scale: shelf / 1.6, rot: Math.PI / 2 }));
     for (const [n, half] of [['backbar_a', 0], ['backbar_b', 1]] as const) {
       decor.add(placeModel(n, {
-        wood: 0x6a3420, back: 0x5a2a16, trim: 0xd8a848, glass1: 0x2f6a38, glass2: 0xb8641c, glass3: 0xc8d0a0, glass4: 0xa8281e, label1: 0xf2e8cc, label2: 0xe0a83c, cap1: 0xb02a20, cap2: 0xd8a848,
+        wood: hall.wood(0x6a3420), back: 0x5a2a16, trim: hall.metal(0xd8a848), glass1: hall.gloss(0x2f6a38), glass2: hall.gloss(0xb8641c), glass3: hall.gloss(0xc8d0a0), glass4: hall.gloss(0xa8281e), label1: 0xf2e8cc, label2: 0xe0a83c, cap1: 0xb02a20, cap2: 0xd8a848,
       }, shelves.filter((_, i) => i % 2 === half), { self: 0.45, castShadow: false }));
     }
-    const mirror = mesh(new THREE.PlaneGeometry(len - 6, 2.0), new THREE.MeshLambertMaterial({ color: 0xc8b890, emissive: 0x3a3018 }), x0 - HW + 0.32, y0 + 6.6, zc);
+    const mirror = mesh(new THREE.PlaneGeometry(len - 6, 2.0), lit({ color: 0xd8d0bc, metalness: 1, roughness: 0.06 }), x0 - HW + 0.32, y0 + 6.6, zc);
     mirror.rotation.y = Math.PI / 2; decor.add(mirror);
-    decor.add(box(0.2, 0.2, len - 5.6, brass, x0 - HW + 0.4, y0 + 7.7, zc), box(0.2, 0.2, len - 5.6, brass, x0 - HW + 0.4, y0 + 5.5, zc));
+    decor.add(box(0.2, 0.2, len - 5.6, brassRail, x0 - HW + 0.4, y0 + 7.7, zc), box(0.2, 0.2, len - 5.6, brassRail, x0 - HW + 0.4, y0 + 5.5, zc));
     // the café's name painted in gold across the mirror
     const name = mesh(new THREE.PlaneGeometry(16, 1.4), new THREE.MeshBasicMaterial({ map: lettering('Café des 2 Moulins', { fg: '#f3c76a', bg: '#3a0e0a', w: 1024, h: 96, italic: true }) }), x0 - HW + 0.36, y0 + 6.6, zc);
     name.rotation.y = Math.PI / 2; decor.add(name);
-    // the espresso machine: a chrome dome with an eagle on top
-    const em = new THREE.Group(); em.position.set(barX - 0.3, y0 + 1.65, barZ0 - 18); decor.add(em);
-    em.add(cyl(1.0, 1.1, 1.4, zinc, 0, 0.7, 0, 20));
-    em.add(mesh(new THREE.SphereGeometry(1.0, 20, 10, 0, TAU, 0, Math.PI / 2), zinc, 0, 1.4, 0));
-    em.add(mesh(new THREE.SphereGeometry(0.25, 10, 8), brass, 0, 2.5, 0));
-    for (let k = -1; k <= 1; k++) em.add(box(0.12, 0.4, 0.5, brass, 0.9, 0.5, k * 0.5));
+    // the coffee machine, on the bar
+    const em = new THREE.Group(); em.position.set(barX - 0.3, y0 + 1.65, barZ0 - 18); em.rotation.y = Math.PI / 2; decor.add(em);
+    em.add(model('coffee_machine', { body: hall.gloss(0x8a1c18), metal: hall.metal(0xd8d4cc), trim: hall.metal(0xd8a848), dark: 0x1c1a18, wood: hall.wood(0x4a2414), china: hall.gloss(0xf4efe4) }, 2.1, { receiveShadow: true }));
     // the tabac counter at the near end: a glass case of cigarettes and the red "carotte" sign outside
     const tab = new THREE.Group(); tab.position.set(barX + 0.2, y0, barZ0 + 3.6); decor.add(tab);
-    tab.add(box(2.0, 1.5, 3.0, wood, 0, 0.75, 0));
-    tab.add(box(2.1, 0.5, 3.1, new THREE.MeshLambertMaterial({ color: 0xd8e8e0, transparent: true, opacity: 0.4, emissive: 0x303830 }), 0, 1.75, 0));
-    tab.add(mesh(new THREE.PlaneGeometry(2.6, 0.9), new THREE.MeshLambertMaterial({ map: lettering('TABAC', { fg: '#f6e8c8', bg: '#9a1a1a', w: 256, h: 96 }), emissive: 0x401010 }), 1.02, 0.9, 0).rotateY(Math.PI / 2));
+    const counter = model('counter_case', {
+      wood: hall.wood(0x5a2416), trim: hall.wood(0x7a3820), top: hall.gloss(0xe0d6c4), metal: hall.metal(0xd8a848), china: hall.gloss(0xf4efe4), crust: 0xc8843a, fruit: hall.gloss(0xb01828),
+      glass: lit({ color: 0xdfe8e0, transparent: true, opacity: 0.16, roughness: 0.05, depthWrite: false, vertexColors: false }),
+    }, 1.6, { receiveShadow: true });
+    counter.rotation.y = Math.PI / 2; tab.add(counter);
+    tab.add(mesh(new THREE.PlaneGeometry(1.7, 0.58), new THREE.MeshLambertMaterial({ map: lettering('TABAC', { fg: '#f6e8c8', bg: '#9a1a1a', w: 256, h: 96 }), emissive: 0x401010 }), 0.64, 0.72, 0).rotateY(Math.PI / 2));
     const carrot = mesh(new THREE.OctahedronGeometry(0.9, 0), new THREE.MeshLambertMaterial({ color: 0xd8282a, emissive: 0x501010 }), 1.8, 6.6, 0); carrot.scale.set(0.35, 1.0, 1.4); tab.add(carrot);
   }
   // ---------- banquettes and tables along the right, and a row of tables down the middle ----------
@@ -249,8 +282,8 @@ if ((i + dz) % 3 !== 0) cups.push({ x: x0 + HW - 3.0, y: y0 + 0.93, z: z + dz + 
     if (i % 2 === 0) wines.push({ x: x0 + 3.6, y: y0 + 0.93, z, scale: 1.5, rot: i }); else cups.push({ x: x0 + 3.45, y: y0 + 0.93, z: z + 0.12, scale: 2.1, rot: i });
   }
   decor.add(bistroChairs(chairs), bistroTables(tables));
-  decor.add(placeModel('banquette', { leather: 0x2f6a44, wood: 0x4a2a18, metal: 0xd8a848 }, benches, { self: 0.12, castShadow: false, receiveShadow: true }));
-  decor.add(placeModel('cup', { china: 0xf4efe4, coffee: 0x3a1c0c, metal: 0xc8c4bc }, cups, { self: 0.2, castShadow: false }));
+  decor.add(placeModel('banquette', { leather: hall.leather(0x3c8a58), wood: hall.wood(0x4a2a18), metal: hall.metal(0xd8a848) }, benches, { self: 0.12, castShadow: false, receiveShadow: true }));
+  decor.add(placeModel('cup', { china: hall.gloss(0xf4efe4), coffee: 0x3a1c0c, metal: 0xc8c4bc }, cups, { self: 0.2, castShadow: false }));
   decor.add(placeModel('wine', { glass: 0x1e3a22, label: 0xf0e6cc, cap: 0x8a1a1a, wine: 0x6a0c18, clear: new THREE.MeshLambertMaterial({ color: 0xf0f4ea, transparent: true, opacity: 0.35, emissive: 0x303428, side: THREE.DoubleSide }) }, wines, { self: 0.15, castShadow: false }));
   // potted palms by the windows
   decor.add(placeModel('palm_pot', { pot: 0xb06a3a, earth: 0x3a2418, stem: 0x5a7a34, leaf: 0x46803a }, [zF - 3, zF - 46, zA + 4].map((z, i) => ({ x: x0 + HW - 1.5, y: y0, z, scale: 2.3, rot: i * 2 })), { self: 0.12, receiveShadow: true }));
@@ -277,7 +310,7 @@ if ((i + dz) % 3 !== 0) cups.push({ x: x0 + HW - 3.0, y: y0 + 0.93, z: z + dz + 
   // yellow globe lamps
   const lamps: Placement[] = [];
   for (let z = zF - 7; z > zA + 4; z -= 11) for (const x of [-4, 4]) lamps.push({ x: x0 + x, y: y0 + H, z, scale: 1.75, rot: 0 });
-  decor.add(placeModel('globe_lamp', { metal: 0xd8a848, globe }, lamps, { self: 0.2, castShadow: false }));
+  decor.add(placeModel('globe_lamp', { metal: hall.metal(0xd8a848), globe }, lamps, { self: 0.2, castShadow: false }));
   // posters on the left wall above the door end, and on the back wall
   decor.add(mesh(new THREE.PlaneGeometry(2.2, 3.3), new THREE.MeshLambertMaterial({ map: moulinsPoster(), emissive: 0x3a2010 }), x0 + 8.8, y0 + 5.4, zA + 0.6));
 
@@ -434,6 +467,7 @@ if ((i + dz) % 3 !== 0) cups.push({ x: x0 + HW - 3.0, y: y0 + 0.93, z: z + dz + 
   lights.add({ from: uMid - 0.004, to: uOut, pos: new THREE.Vector3(x0 - 12, y0 + GH - 16, -392), color: 0xffd080, intensity: 220, distance: 70 });
   lights.add({ from: uMid - 0.004, to: uOut, pos: new THREE.Vector3(x0 + 10, y0 + GH - 18, -430), color: 0xffd8a0, intensity: 180, distance: 70 });
 
+  g.name = 'cafe';
   optimize(arch);
   optimize(decor);
 

@@ -291,6 +291,7 @@ export const AmelieWorld: WorldDef = {
   accent: '#e0563c',
   accent2: '#2f5d3f',
   fov: 68,
-  models: ['furniture', 'home', 'street'],
+  models: ['furniture', 'cafe', 'home', 'street'],
+  bakes: ['cafe'],
   build,
 };
