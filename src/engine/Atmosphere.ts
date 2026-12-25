@@ -42,7 +42,7 @@ const VERT = /* glsl */ `varying vec2 vUv; void main(){ vUv = uv; gl_Position = 
 const MAIN_FRAG = /* glsl */ `
   uniform sampler2D tDepth; uniform mat4 uProj; uniform mat4 uProjInv; uniform mat4 uCamWorld;
   uniform vec2 uTexel; uniform float uTime;
-  uniform float uAo; uniform float uMist; uniform float uMistTop; uniform float uCloud;
+  uniform float uAo; uniform float uAoNear; uniform float uMist; uniform float uMistTop; uniform float uCloud;
   uniform vec3 uSunDir; uniform sampler2DShadow tShadow; uniform mat4 uShadowMatrix; uniform float uHasShadow;
   uniform float uSteps;
   uniform vec4 uLayer; uniform vec4 uHole; uniform vec3 uBanks; uniform highp sampler3D tNoise;
@@ -151,7 +151,7 @@ const MAIN_FRAG = /* glsl */ `
     vec3 P = viewPos(vUv);
     bool isSky = d > 0.999995;
     float ao = 1.0;
-    if (uAo > 0.001 && !isSky && -P.z < 120.0) ao = mix(1.0, occlusion(P, jitter), uAo * (1.0 - smoothstep(70.0, 120.0, -P.z)));
+    if (uAo > 0.001 && !isSky && -P.z < 120.0) ao = mix(1.0, occlusion(P, jitter), uAo * (1.0 - smoothstep(70.0, 120.0, -P.z)) * smoothstep(uAoNear * 0.45, uAoNear + 0.001, -P.z));
 
     vec3 ro = uCamWorld[3].xyz;
     vec3 wp = (uCamWorld * vec4(P, 1.0)).xyz;
@@ -304,6 +304,8 @@ export const ATMOSPHERE_COMPOSITE = /* glsl */ `
 
 export class Atmosphere {
   ao = 0;
+  /** contact shading fades out nearer than this, so the rider's own vehicle, right in front of the lens, keeps its colour */
+  aoNear = 0;
   mist = 0;
   /** height over which the mist thins to about a third */
   mistTop = 4;
@@ -326,7 +328,7 @@ export class Atmosphere {
     this.main = new THREE.ShaderMaterial({
       uniforms: {
         tDepth: { value: null }, uSteps: { value: 1 }, uProj: { value: new THREE.Matrix4() }, uProjInv: { value: new THREE.Matrix4() }, uCamWorld: { value: new THREE.Matrix4() },
-        uTexel: { value: new THREE.Vector2() }, uTime: { value: 0 }, uAo: { value: 0 }, uMist: { value: 0 }, uMistTop: { value: 4 }, uCloud: { value: 0 },
+        uTexel: { value: new THREE.Vector2() }, uTime: { value: 0 }, uAo: { value: 0 }, uAoNear: { value: 0 }, uMist: { value: 0 }, uMistTop: { value: 4 }, uCloud: { value: 0 },
         uSunDir: { value: new THREE.Vector3(0, 1, 0) }, tShadow: { value: null }, uShadowMatrix: { value: new THREE.Matrix4() }, uHasShadow: { value: 0 },
         uLayer: { value: new THREE.Vector4(0, 1, 0, 0) }, uHole: { value: new THREE.Vector4(0, 0, 1, 1) }, uBanks: { value: new THREE.Vector3(0, 1, 0) }, tNoise: { value: null },
       },
@@ -353,7 +355,7 @@ export class Atmosphere {
     u.uProj.value.copy(camera.projectionMatrix); u.uProjInv.value.copy(camera.projectionMatrixInverse); u.uCamWorld.value.copy(camera.matrixWorld);
     u.uTexel.value.set(1 / hw, 1 / hh); this.blur.uniforms.uTexel.value.set(1 / hw, 1 / hh);
     u.uTime.value = time; u.uSteps.value = this.low ? 0.55 : 1;
-    u.uAo.value = this.ao; u.uMist.value = this.mist; u.uMistTop.value = this.mistTop; u.uCloud.value = this.layer ? this.cloud : 0;
+    u.uAo.value = this.ao; u.uAoNear.value = this.aoNear; u.uMist.value = this.mist; u.uMistTop.value = this.mistTop; u.uCloud.value = this.layer ? this.cloud : 0;
     u.uSunDir.value.copy(sunDir).normalize();
     u.tNoise.value = cloudNoiseTexture();
     const map = this.sun?.shadow.map?.depthTexture ?? null;

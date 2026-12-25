@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Renderer } from '../engine/Renderer';
+import { viewFrom } from '../engine/Detail';
 import { AudioEngine } from '../engine/Audio';
 import type { Input } from '../engine/Input';
 import { CameraRig } from '../game/CameraRig';
@@ -70,6 +71,8 @@ export function rideView(def: WorldDef, o: RideViewOptions): HTMLElement {
   const steps = Math.round((o.settle ?? 1) / STEP);
   for (let i = 1; i < steps; i++) step();
 
+  // models and trees choose their near or far version first, so the trimming works on the copies that will be drawn
+  viewFrom(rig.camera);
   trimScenery(world, rig.camera);
   trimCasters(world, rig.camera);
   trimShaders(world);

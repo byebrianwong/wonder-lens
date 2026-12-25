@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { box, cyl, glow, mergeStatic, mesh, sphere } from '../../../engine/Builders';
+import { box, cyl, glow, mergeStatic, mesh, sphere, type Placement } from '../../../engine/Builders';
 import { boxUV, charToon, Painter, repeatUV } from '../../../engine/Paint';
 import { envelope, Spring } from '../../../engine/Rig';
 import { Rng, TAU, clamp, damp, lerp, smoothstep } from '../../../engine/math';
@@ -10,6 +10,7 @@ import { FUTURA } from '../film';
 import { HOUSE, LIGHTHOUSE, PY } from './plan';
 import { MK, brittenSleeve, clapboard, houseBay, paintPaper, paintRoomWall, rug, shingles, wallShade, type PaperKind, type WallThing } from './textures';
 import { KID, bake, binoculars, brotherKid, flat, megaphone, mrBishop, mrsBishop, newspaper, recordPlayer, suzyKid, swapMat, torsoOf, unify, lighten, type Kid } from './figures';
+import { placeRocks } from '../../../engine/Rocks';
 
 /*
  * Summer's End, the Bishops' red house, built like the film's opening: a dollhouse whose front has been taken
@@ -612,8 +613,9 @@ export function buildSummersEnd(): SummersEnd {
     const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 1.0, 12), glow(0xfff2c0, 1.25)); lens.position.y = L.gallery + 1.15; lighthouse.add(lens);
     lighthouse.position.set(L.x, 0, L.z);
     // rocks round the foot
-    const rockM = flat(0x8a8276, 0.2);
-    for (let k = 0; k < 14; k++) { const a = rng.range(0, TAU), r = rng.range(L.r + 1.2, L.r + 4.5); const rk = new THREE.Mesh(new THREE.DodecahedronGeometry(rng.range(0.4, 1.1), 0), rockM); rk.position.set(Math.cos(a) * r, PY - 0.3, Math.sin(a) * r); rk.rotation.set(rng.range(0, 3), rng.range(0, 3), 0); rk.scale.y = 0.6; lhStatic.add(rk); }
+    const foot: Placement[] = [];
+    for (let k = 0; k < 14; k++) { const a = rng.range(0, TAU), r = rng.range(L.r + 1.2, L.r + 4.5); foot.push({ scale: rng.range(0.4, 1.1) * 1.7, x: Math.cos(a) * r, y: PY - 0.15, z: Math.sin(a) * r, rot: rng.range(0, 3) + rng.range(0, 3) }); }
+    lhStatic.add(placeRocks(foot, 0x6f675a));
   }
   // Suzy on the gallery, watching through her binoculars
   const suzy = suzyKid();

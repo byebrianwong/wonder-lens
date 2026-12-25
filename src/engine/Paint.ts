@@ -49,11 +49,13 @@ export interface CharToonOpts extends Partial<THREE.MeshToonMaterialParameters> 
   shade?: number;
   /** brightness just past the terminator (default 0.86) */
   mid?: number;
+  /** light of its own, as a fraction of its colour (vertex colours included) */
+  selfLight?: number;
 }
 
 /** Cel-shaded character material with a coloured shadow tone and a rim light. */
 export function charToon(o: CharToonOpts = {}) {
-  const { rim = 0.35, shade = 0x8c94c0, mid = 0.9, ...rest } = o;
+  const { rim = 0.35, shade = 0x8c94c0, mid = 0.9, selfLight, ...rest } = o;
   // the ramp multiplies the light, so the shade's hex digits are used as plain (linear) multipliers
   const m = new THREE.MeshToonMaterial({ gradientMap: charRamp(new THREE.Color().setHex(shade, THREE.LinearSRGBColorSpace), mid), ...rest });
   const rimU = { value: rim };
@@ -77,8 +79,14 @@ export function charToon(o: CharToonOpts = {}) {
         }
         #endif
         #include <opaque_fragment>`);
+    if (selfLight) {
+      sh.uniforms.selfLight = { value: selfLight };
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform float selfLight;')
+        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * selfLight;');
+    }
   };
-  m.customProgramCacheKey = () => 'charToon1';
+  m.customProgramCacheKey = () => (selfLight ? 'charToonSelf' : 'charToon1');
   return m;
 }
 

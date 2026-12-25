@@ -12,9 +12,10 @@ Worlds:
 - **The Zubrowka Express** (Wes Anderson): a ride in nine parts through the films, joined by title cards, whip pans and a theatre curtain: up the funicular into the Grand Budapest, through Mendl's in a pastry box, down Gabelmeister's Peak on a toboggan, under Mr. Fox's hill, across New Penzance in the storm, into the play of Asteroid City, over Trash Island in a gondola, under the sea in the Deep Search, and on to the curtain call. Still being finished (see NEXT_STEPS.md).
 - **Montmartre by Moped** (Amélie): a dream of Amélie's Paris that drifts from one film scene into the next: into a giant green grocer, through the Café des 2 Moulins and up a tablecloth to a crème brûlée, out of her bedroom window over the rooftops at sunset, down the Sacré-Cœur steps, along the canal at night and through a giant photo booth into sunrise.
 
-Everything is drawn and synthesised in the browser: geometry from primitives, textures from canvas, music and
-sound from the Web Audio API. There are no external assets: the home screen's pictures (`src/worlds/covers/`) are
-frames of the game itself. A fan-made tribute, not affiliated with any studio.
+Nearly everything is drawn and synthesised in the browser: geometry from primitives, textures from canvas, music and
+sound from the Web Audio API. Furniture, street pieces, rocks and cacti are models made by the Blender scripts in
+`scripts/blender/` and stored in `src/models/`. There are no third-party assets: the home screen's pictures
+(`src/worlds/covers/`) are frames of the game itself. A fan-made tribute, not affiliated with any studio.
 
 ## Run it
 

@@ -4,8 +4,9 @@ import { envelope, limbGeometry, LookAt, profileShape, sculpt } from '../../../e
 import { clamp, lerp, TAU } from '../../../engine/math';
 import { mendlsBox } from '../kit';
 import { StopMotion } from '../stopmotion';
-import { makeHead, makePuppet } from './puppet';
+import { makeHead, makePuppet, skinPuppet } from './puppet';
 import { badgerColors, capeTexture, foxColors, jacketTexture, limbCloth, moleColors, plainFur, possumColors, rabbitColors, ratColors, skirtTexture, wolfColors } from './paint';
+import { keepApart, skinFigure } from '../../../engine/Skin';
 
 /*
  * The cast of "Underneath the Hill": Mr. and Mrs. Fox, Ash and Kristofferson, Kylie, Badger, the Rat, Rabbit
@@ -54,7 +55,8 @@ export function makeMrFox(): MrFox {
   const box = mendlsBox(1.15);
   box.visible = false;
   box.position.set(0, -0.12, 0.08);
-  p.wr[1].add(box);
+  p.wr[1].add(keepApart(box));
+  skinPuppet(p);
   let whistleT = -1, catchT = -1, bowT = -1;
   return {
     group: p.group,
@@ -147,6 +149,7 @@ export function makeMrsFox(): MrsFox {
   const palette = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.012, 16).scale(1.2, 1, 0.9), charToon({ map: palTex, rim: 0.2 }));
   palette.rotation.set(Math.PI / 2 - 0.4, 0, 0.3); palette.position.set(0.06, -0.14, 0.08);
   p.wr[1].add(palette);
+  skinPuppet(p);
   let greetT = -1, bowT = -1;
   return {
     group: p.group,
@@ -210,7 +213,8 @@ export function makeAshAndKristofferson(): Boys {
   group.add(kris.group, ash.group);
   const box = mendlsBox(1.1);
   box.visible = false; box.position.set(0, -0.12, 0.06);
-  kris.wr[0].add(box);
+  kris.wr[0].add(keepApart(box));
+  skinPuppet(kris); skinPuppet(ash);
   let kickT = -1, catchT = -1, bowT = -1;
   const kTime = { v: 0 };
   return {
@@ -290,6 +294,7 @@ export function makeKylie(): Kylie {
     limbFur: 0xd8d4ce, paw: 0xe4b8bc,
     tail: { len: 0.85, r: 0.045, color: 0xe4b8bc, thin: true, lift: 0.7, curl: 1.3 },
   });
+  skinPuppet(p);
   let zoneT = -1, bowT = -1;
   return {
     group: p.group,
@@ -336,6 +341,7 @@ export function makeBadger(): Badger {
     limbFur: 0x5a5654, paw: 0x2a2624,
     tail: { len: 0.26, r: 0.08, color: 0x8a8682, lift: 0.1 },
   });
+  skinPuppet(p);
   let cussT = -1;
   return {
     group: p.group,
@@ -383,6 +389,7 @@ export function makeRat(): Rat {
   bladePivot.add(new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.13, 0.024).translate(0, -0.065, 0), new THREE.MeshPhongMaterial({ color: 0xd8dce4, shininess: 120, specular: 0xffffff })));
   knife.position.set(0, -0.12, 0.04); knife.rotation.x = 0.4;
   p.wr[0].add(knife);
+  skinPuppet(p, [bladePivot]);
   let snapT = -1, bladeT = -1, bowT = -1;
   return {
     group: p.group,
@@ -449,6 +456,7 @@ export function makeRabbit(): Character {
   const spoon = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.42, 6).translate(0, -0.12, 0), flat(0xb08050));
   spoon.position.set(0, -0.1, 0.04);
   p.wr[0].add(spoon);
+  skinPuppet(p);
   return {
     group: p.group,
     bow() { /* the chef does not bow */ },
@@ -509,6 +517,8 @@ export function makeMoles(spots: Array<{ pos: THREE.Vector3; yaw: number }>): Mo
     };
     return { g, sh: proto.sh.map(find), el: proto.el.map(find), spine: find(proto.spine), head: find(proto.head), root: find(proto.root), phase: i * 0.37 };
   });
+  // the whole crew in one draw per material
+  skinFigure(group, crew.flatMap((m) => [m.g, m.root, m.spine, m.head, ...m.sh, ...m.el]));
   const sm = new StopMotion(12, 911);
   let startleT = -1;
   return {
@@ -580,6 +590,7 @@ export function makeWolf(): Wolf {
   const tail = new THREE.Group(); tail.position.set(0, 0.15, -0.76); torso.add(tail);
   const tailMesh = new THREE.Mesh(sculpt(profileShape([[0.95, 0], [0.85, 0.14], [0.5, 0.17], [0.12, 0.11], [0, 0.07]]), 14, 12), furMat);
   tailMesh.rotation.x = -(Math.PI / 2 + 0.9); tailMesh.castShadow = true; tail.add(tailMesh);
+  skinFigure(group, [root, torso, neck, headPivot, tail, ...legs.flatMap((l) => [l.top, l.mid]), ...h.ears]);
   const sm = new StopMotion(12, 1009);
   const look = new LookAt(1.2, 0.4);
   let saluteT = -1, bowT = -1, last = 0;

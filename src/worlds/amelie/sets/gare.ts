@@ -5,9 +5,10 @@ import { TAU, clamp, lerp, smoothstep } from '../../../engine/math';
 import { SETS, Y } from '../layout';
 import { optimize, type BuiltSet, type SetContext } from '../common';
 import { tiled } from '../buildings';
-import { toonE } from '../props';
+import { benches, parisLamps, toonE, tubTrees } from '../props';
 import { ashlar, css, lettering, PAL, pavement } from '../textures';
 import { lightShaft } from '../lens';
+import { placeModel } from '../../../engine/Models';
 
 /*
  * The Gare de l'Est at night. The moped climbs out of the canal tunnel onto a platform under the great
@@ -165,6 +166,22 @@ export function buildGare(ctx: SetContext): Gare {
     const railG = new THREE.BoxGeometry(0.12, 0.16, shedLen + 80);
     decor.add(instanced(railG, charToon({ color: 0x9a9a98, rim: 0.6 }), railPl));
     decor.add(instanced(new THREE.BoxGeometry(2.6, 0.1, 0.35), toonE(0x4a3a2a, 0.05), sleeperPl));
+  }
+  // benches, luggage and lamps along the platforms; the middle one stays clear down its centre for the moped
+  {
+    const seats: Placement[] = [], bags: Placement[] = [], carts: Placement[] = [], posts: Placement[] = [], tubs: Placement[] = [];
+    for (let z = shedZ0 - 12, i = 0; z > G.concourse + 8; z -= 15, i++) {
+      const s = i % 2 ? 1 : -1;
+      seats.push({ x: s * 2.75, y: y0, z, scale: 1.15, rot: (-s * Math.PI) / 2 });
+      (i % 3 === 1 ? carts : bags).push({ x: -s * 2.65, y: y0, z: z - 5, scale: 1.2, rot: i % 3 === 1 ? 0.15 * s : i * 1.3 });
+      for (const x of [-15, 15]) { seats.push({ x: x + 1.4 * Math.sign(-x), y: y0, z: z + 3, scale: 1.15, rot: (-Math.sign(x) * Math.PI) / 2 }); if (i % 2) bags.push({ x: x + 1.6 * Math.sign(-x), y: y0, z: z - 3, scale: 1.2, rot: i }); }
+      if (i % 2) for (const x of [-16.5, 16.5]) posts.push({ x, y: y0, z: z - 7, scale: 1.15, rot: 0 });
+    }
+    for (const x of [-3, 3]) tubs.push({ x, y: y0, z: G.concourse + 3, scale: 1.3, rot: 0 });
+    const cases = { leather: 0x9a5228, cloth: 0x4a6a5a, leather2: 0xc0904e, trim: 0x5a3018, metal: 0xd8a848 };
+    decor.add(benches(seats), parisLamps(posts), tubTrees(tubs));
+    decor.add(placeModel('luggage', cases, bags, { self: 0.2, receiveShadow: true }));
+    decor.add(placeModel('trolley', { ...cases, wood: 0x8a6238, iron: 0x2a3a34 }, carts, { self: 0.2, receiveShadow: true }));
   }
   // the ramp up out of the canal water onto the middle platform
   {

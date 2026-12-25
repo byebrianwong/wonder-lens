@@ -6,6 +6,7 @@ import { clamp, lerp, smoothstep, TAU } from '../../../engine/math';
 import { StopMotion } from '../stopmotion';
 import { css } from '../textures';
 import { furByDirection, plainFur, SNOUT, eyeDir, type ColorFn } from './paint';
+import { skinFigure } from '../../../engine/Skin';
 
 /*
  * Stop-motion animal puppets in clothes, as in Fantastic Mr. Fox: a sculpted head with a snout, painted fur
@@ -459,6 +460,14 @@ export function makePuppet(spec: PuppetSpec): Puppet {
     },
   };
   return puppet;
+}
+
+/**
+ * Merge a finished puppet into one skinned mesh per material (engine/Skin.ts). Call it when its props are on; `extra`
+ * lists props that turn on their own.
+ */
+export function skinPuppet(p: Puppet, extra: THREE.Object3D[] = []) {
+  skinFigure(p.group, [p.root, p.pelvis, p.spine, p.neck, p.head, ...p.sh, ...p.el, ...p.wr, ...p.hip, ...p.knee, ...p.ank, ...(p.tail ? [p.tail] : []), ...p.ears, ...p.eyes, ...extra]);
 }
 
 /** The fur of a whole puppet as one list, for boiling. */

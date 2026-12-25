@@ -3,14 +3,15 @@ import { buildDetailedTrack, glow, mergeStatic, mesh, type Placement } from '../
 import { boxUV, repeatUV } from '../../../engine/Paint';
 import { Rng, TAU, lerp } from '../../../engine/math';
 import { subCurve, type Road } from '../common';
-import { chunkedParts } from '../kit';
 import { stripes as stripesTex } from '../textures';
 import { FUTURA } from '../film';
 import {
   AC, BERM, BOOTH, COWBOYS, CRATER, bermY, DINER, GAS, HOUSE, MOTEL, OBSERVATORY, OVERPASS, PATH_Y, PODIUM, ROAD, SIGN, STAGE_Y, STARGAZERS, TRACK, VENDING,
 } from './plan';
-import { bunting, cactusRibs, dinerBack, dinerFloor, floorCloth, lettering, mushroomCloud, notice, plaster, plywood, roadTex, townSign, vendFace } from './textures';
+import { bunting, dinerBack, dinerFloor, floorCloth, lettering, mushroomCloud, notice, plaster, plywood, roadTex, townSign, vendFace } from './textures';
 import { boxAt, castAll, cylAt, merge, poly, rodGeometry, sandbagGeometry, slab, SignAtlas } from './kit';
+import { placeModel } from '../../../engine/Models';
+import { placeRocks } from '../../../engine/Rocks';
 
 /**
  * The town of Asteroid City, life size on the stage: the track and the road, the town sign, the motor court's
@@ -702,17 +703,6 @@ export function buildTown(road: Road, rng: Rng): Town {
       if (z > -1580) return true;
       return false;
     };
-    const ribs = cactusRibs();
-    const parts: THREE.BufferGeometry[] = [];
-    const add = (g: THREE.BufferGeometry, x: number, y: number, z: number) => { g.translate(x, y, z); parts.push(g); };
-    add(new THREE.CylinderGeometry(0.42, 0.5, 4.6, 10), 0, 2.3, 0);
-    add(new THREE.SphereGeometry(0.42, 10, 6, 0, TAU, 0, Math.PI / 2), 0, 4.6, 0);
-    const arm = (s: number, y: number, up: number) => {
-      const h = new THREE.CylinderGeometry(0.26, 0.28, 1.1, 8); h.rotateZ(Math.PI / 2); add(h, s * 0.7, y, 0);
-      add(new THREE.CylinderGeometry(0.26, 0.28, up, 8), s * 1.25, y + up / 2 - 0.1, 0);
-      add(new THREE.SphereGeometry(0.26, 8, 5, 0, TAU, 0, Math.PI / 2), s * 1.25, y + up - 0.1, 0);
-    };
-    arm(-1, 1.9, 1.8); arm(1, 2.7, 1.3);
     const pls: Placement[] = [];
     const cr = new Rng(503);
     for (let i = 0; i < 400 && pls.length < 60; i++) {
@@ -721,15 +711,15 @@ export function buildTown(road: Road, rng: Rng): Town {
       if (pls.some((p) => Math.hypot(p.x - x, p.z - z) < 6)) continue;
       pls.push({ x, y: STAGE_Y, z, scale: cr.range(0.75, 1.3), rot: cr.range(0, TAU) });
     }
-    statics.add(chunkedParts(parts, new THREE.MeshLambertMaterial({ map: ribs }), pls, { castShadow: true, color: (i, c) => c.setHex([0x7fa88a, 0x8fb896, 0x6f9a7e][i % 3]) }));
-    const barrel = new THREE.SphereGeometry(0.45, 10, 6); barrel.scale(1, 0.8, 1); barrel.translate(0, 0.32, 0);
+    // three shapes, each its own shade of dusty green
+    const shapes = [['saguaro_a', 0x4e8262, 1.35], ['saguaro_b', 0x5c8e68, 1.5], ['saguaro_c', 0x457558, 1.2]] as const;
+    shapes.forEach(([name, green, k], n) => statics.add(placeModel(name, { green, flower: 0xf6e2c0 }, pls.filter((_, i) => i % 3 === n).map((p) => ({ ...p, scale: p.scale * k })), { rim: 0.2, receiveShadow: true })));
     const bp: Placement[] = [];
     for (let i = 0; i < 300 && bp.length < 70; i++) { const x = cr.range(-70, 70), z = cr.range(-1582, -1840); if (!busy(x, z)) bp.push({ x, y: STAGE_Y, z, scale: cr.range(0.6, 1.4), rot: cr.range(0, TAU) }); }
-    statics.add(chunkedParts([barrel], new THREE.MeshLambertMaterial({ map: ribs, color: 0x9fb88a }), bp));
-    const pebble = new THREE.DodecahedronGeometry(0.32, 0); pebble.scale(1, 0.6, 1); pebble.translate(0, 0.12, 0);
+    statics.add(placeModel('barrel_cactus', { green: 0x5e8650, flower: 0xe07a5a }, bp.map((p) => ({ ...p, scale: p.scale * 1.3 })), { rim: 0.2, receiveShadow: true }));
     const pp: Placement[] = [];
     for (let i = 0; i < 400 && pp.length < 160; i++) { const x = cr.range(-72, 72), z = cr.range(-1574, -1842); if (Math.abs(x) > 3.2 && !(Math.abs(x - ROAD.x) < ROAD.half && z > ROAD.z1)) pp.push({ x, y: STAGE_Y, z, scale: cr.range(0.5, 1.8), rot: cr.range(0, TAU) }); }
-    statics.add(chunkedParts([pebble], mat(0xe0c0a8), pp));
+    statics.add(placeRocks(pp.map((p) => ({ ...p, scale: p.scale * 0.62 })), 0xa87c62));
     // painted cut-out cacti: plywood shapes on little stage jacks, near the track where you can see they are flat
     const cutTex = (() => {
       const c = document.createElement('canvas'); c.width = 128; c.height = 256;

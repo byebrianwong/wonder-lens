@@ -93,12 +93,10 @@ export function dressTorso(a: Adult, tex: THREE.Texture, emissive = 0x000000) {
   return torso;
 }
 
-/** Mark a prop so `bake` leaves it alone (it shows and hides, or moves on its own). */
-export function keepApart(o: THREE.Object3D) { o.traverse((c) => { c.userData.keepMesh = true; }); return o; }
-
 /**
  * Merge every mesh of a figure into one mesh per material on its nearest ancestor among `movers` (or the
- * root). Joints not listed are frozen in the pose they have now. Props marked with keepApart stay as they are.
+ * root). Joints not listed are frozen in the pose they have now. For things that stand still or are instanced; a
+ * figure whose joints move is cheaper with `skinFigure` (engine/Skin.ts).
  */
 export function bake(root: THREE.Object3D, movers: THREE.Object3D[]) {
   root.updateMatrixWorld(true);

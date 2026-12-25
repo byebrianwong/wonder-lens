@@ -63,23 +63,25 @@ On the M5 (headless Chromium on the GPU, 1440x900 at 2x, 60 Hz), the whole ride 
 full resolution: over 21,787 frames the worst was 18.7 ms and 99% were under 18.5 ms. A slower laptop has not
 been tried; if it struggles, the table below says where.
 
-Draw calls and triangles from `scripts/shoot.mjs` at the rider's seat, looking ahead, building only the scenes
-near the point (the tool's default), after the second stage:
+That was measured before the changes below, and has not been repeated since. The M5 run is worth doing again.
 
-| z | where | draw calls | triangles |
-| --- | --- | --- | --- |
-| -622 | Gabelmeister's Peak | 442 | 608k |
-| -938 | the Fox family's burrow | 684 | 357k |
-| -1227 | Summer's End | 366 | 979k |
-| -2064 | the gondola falls | 240 | 276k |
-| -2340 | coming up beside the Belafonte | 384 | 275k |
-| -2370 | along the Belafonte | 375 | 275k |
-| -2560 | the curtain call | 656 | 913k |
+Draw calls and triangles from `shot.html` at the rider's seat, looking ahead, building only the scenes near the
+point, before and after figures were merged and the modelled props came in (2026-12-23). Most points were read from
+the second picture of a page, because the first one also counts everything drawn once to compile it:
 
-The figures are the main cost wherever people stand together: each grown-up from `people.ts` is about 36 meshes
-(body parts and their ink outlines). At the Belafonte, Team Zissou's five figures are 179 of the 375 calls. If
-the frame rate on a laptop is poor at the Belafonte, the curtain call or the Fox burrow, merging each figure's
-rigid parts per joint would be the biggest single saving.
+| z | where | calls before | calls after | triangles before | triangles after |
+| --- | --- | --- | --- | --- | --- |
+| -622 | Gabelmeister's Peak | 441 | 334 | 607k | 528k |
+| -938 | the Fox family's burrow | 684 | 392 | 357k | 357k |
+| -1227 | Summer's End (first picture) | 366 | 352 | 979k | 985k |
+| -1640 | Asteroid City | 289 | 217 | 298k | 502k |
+| -2064 | the gondola falls | 240 | 165 | 276k | 276k |
+| -2340 | coming up beside the Belafonte | 399 | 207 | 277k | 277k |
+| -2370 | along the Belafonte | 389 | 200 | 276k | 299k |
+| -2560 | the curtain call | 656 | 295 | 909k | 910k |
+
+Figures are now skinned meshes, a few draw calls each (`src/engine/Skin.ts`). The desert town has more triangles
+because its cacti and stones are modelled; if a slow laptop struggles there, lower the ranges in `placeModel`.
 
 ## Tools
 
@@ -94,6 +96,6 @@ port 5173.
 
 Each spec is `name|query`. Query: `w=<world id>`; `z=<z on the path>`, `u=<0..1>` or `beat=<caption index>`;
 `yaw`/`pitch` in degrees (+yaw turns left); `settle=<seconds>` of simulation first; `moving=1` to arrive at
-speed; `cam=x,y,z&look=x,y,z` for a free camera; `all=1` to build every scene (by default only the scenes near
+speed; `cam=x,y,z&look=x,y,z` for a free camera; `detail=100` to keep every model and tree at its full version; `all=1` to build every scene (by default only the scenes near
 the point are built). It prints build time, draw calls, triangles, active subjects and the caption, plus console
 errors and warnings, and saves a PNG per spec. Rendering is software WebGL, so a shot takes 5-30 s.

@@ -4,7 +4,7 @@ import { box, buildTerrain, cyl, mesh, sphere, type Placement } from '../../../e
 import { HeightGrid } from '../../../engine/HeightGrid';
 import { GrassField } from '../../../engine/Grass';
 import { ExclusionMask, addGroundDetail, paintedDetailTexture } from '../../../engine/Ground';
-import { canopyGeometry, fluffyForest, flowerField, foliageMaterial, treeLayout } from '../../../engine/Foliage';
+import { canopyGeometry, leafField, fluffyForest, flowerField, foliageMaterial, treeLayout } from '../../../engine/Foliage';
 import { boxUV, charToon } from '../../../engine/Paint';
 import { Rng, TAU, fbm, lerp, smoothstep } from '../../../engine/math';
 import { buildFarmhouse } from '../../ghibli/farmhouse';
@@ -437,17 +437,9 @@ export function buildPlace(o: PlaceOpts): Place {
       if (o.clear?.some((c) => Math.hypot(lx - c.x, lz + oz - c.z) < c.r) || beyond(lz + oz - 12)) continue;
       pl.push({ x: lx, y: worldH(lx, lz + oz) - 1, z: lz + oz, scale: frng.range(3.2, 5.5), rot: frng.range(0, TAU) });
     }
-    const im = new THREE.InstancedMesh(geo, material, pl.length);
-    im.customDepthMaterial = depth;
-    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), c = new THREE.Color();
-    const cols = night ? [0x284a2a, 0x2f5530, 0x22402a] : [0x4a7a3c, 0x5a8a44, 0x40703a];
-    pl.forEach((p, i) => {
-      m4.compose(new THREE.Vector3(p.x, p.y, p.z), q.setFromAxisAngle(up, p.rot), s.setScalar(p.scale));
-      im.setMatrixAt(i, m4);
-      im.setColorAt(i, c.set(cols[i % cols.length]));
-    });
-    im.computeBoundingSphere();
-    group.add(im);
+    const up = new THREE.Vector3(0, 1, 0), cols = night ? [0x284a2a, 0x2f5530, 0x22402a] : [0x4a7a3c, 0x5a8a44, 0x40703a];
+    const copies = pl.map((p) => new THREE.Matrix4().compose(new THREE.Vector3(p.x, p.y, p.z), new THREE.Quaternion().setFromAxisAngle(up, p.rot), new THREE.Vector3().setScalar(p.scale)));
+    group.add(leafField(geo, { material, depth }, copies, pl.map((_, i) => new THREE.Color(cols[i % cols.length]))));
   }
 
   // ---------- meadow flowers ----------

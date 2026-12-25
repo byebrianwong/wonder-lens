@@ -2,7 +2,7 @@
  * Dev-only character gallery: open /gallery.html while the dev server runs.
  * Shows one character (or the world's vehicle) at a time under the ride's own lighting, so painted
  * textures and materials can be checked up close. Drag to orbit, wheel to zoom.
- * URL: ?w=<ghibli | anderson | amelie>&c=<name>&u=<ride progress for the lighting>&yaw=&pitch=&dist=
+ * URL: ?w=<ghibli | anderson | amelie | models>&c=<name>&u=<ride progress for the lighting>&yaw=&pitch=&dist=
  * From the console: view('catbus', { u: 0.4, yaw: 0.6, pitch: 0.2, dist: 14 }).
  */
 import * as THREE from 'three';
@@ -27,6 +27,8 @@ import { GALLERY_KEYS as AMELIE_KEYS } from '../worlds/amelie/AmelieWorld';
 import * as M from '../worlds/amelie/characters';
 import { buildMoped } from '../worlds/amelie/moped';
 import { makeCarousel } from '../worlds/amelie/sets/butte';
+import { loadModels } from '../engine/Models';
+import { MODEL_KITS, modelRow } from './models';
 
 interface Entry { make: () => { group: THREE.Object3D; update?: (dt: number, t: number) => void; act?: () => void; follow?: () => THREE.Vector3 }; y: number; dist: number; u?: number }
 
@@ -125,8 +127,12 @@ const AMELIE: Record<string, Entry> = {
   moped: { make: () => ({ group: buildMoped().group }), y: 0.8, dist: 3.5 },
 };
 
-const WORLD = new URLSearchParams(location.search).get('w') === 'anderson' ? 'anderson' : new URLSearchParams(location.search).get('w') === 'amelie' ? 'amelie' : 'ghibli';
-const ENTRIES = WORLD === 'anderson' ? ANDERSON : WORLD === 'amelie' ? AMELIE : GHIBLI;
+const W = new URLSearchParams(location.search).get('w');
+const WORLD = W === 'anderson' || W === 'amelie' || W === 'models' ? W : 'ghibli';
+/** the Blender models, a kit at a time; the "far" entries are their simple versions */
+const MODELS: Record<string, Entry> = Object.fromEntries(MODEL_KITS.flatMap((k) => [[k, 0], [`${k} far`, 1]] as const).map(([k, far]) => [k, { make: () => ({ group: modelRow(k.split(' ')[0], far) }), y: 0.8, dist: 7 }]));
+await loadModels();
+const ENTRIES = WORLD === 'anderson' ? ANDERSON : WORLD === 'amelie' ? AMELIE : WORLD === 'models' ? MODELS : GHIBLI;
 /** Lighting presets for the buttons: [label, ride progress]. */
 const PRESETS: ReadonlyArray<readonly [string, number]> = WORLD === 'anderson'
   ? [['hotel', 0], ['mendls', 1 / 8], ['ski', 2 / 8], ['fox', 3 / 8], ['moonrise', 4 / 8], ['asteroid', 5 / 8], ['isle', 6 / 8], ['aquatic', 7 / 8], ['finale', 1]]

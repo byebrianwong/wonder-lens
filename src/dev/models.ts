@@ -1,0 +1,68 @@
+import * as THREE from 'three';
+import { model, type Look } from '../engine/Models';
+
+/** Every Blender model in plain colours, for /gallery.html?w=models: a row for each kit. */
+const wood = 0x7a4a28, iron = 0x2a2a2c, brass = 0xd8a848;
+const LOOKS: Record<string, Record<string, Look>> = {
+  furniture: {
+    chair_bistro: { frame: 0x9a6232, seat: 0xb8382c, trim: 0xe8d8b0 },
+    table_bistro: { top: 0xeee6d6, band: brass, iron },
+    stool_bar: { seat: 0x8a1a18, metal: brass },
+    banquette: { leather: 0x2a5a3a, wood: 0x4a2a18, metal: brass },
+    bar_front: { wood: 0x5a2416, panel: 0x6a2a18, trim: 0x7a3820, top: 0xd0c8b8, metal: brass },
+    backbar_a: { wood: 0x5a2a18, back: 0x3a1a10, trim: brass, glass1: 0x1e3a22, glass2: 0x4a2410, glass3: 0xa8b8a0, glass4: 0x7a1a1a, label1: 0xf0e6cc, label2: 0xd8a848, cap1: 0x8a1a1a, cap2: 0x1a1a1a },
+    cup: { china: 0xf4efe4, coffee: 0x3a1c0c, metal: 0xc8c4bc },
+    wine: { glass: 0x1e3a22, label: 0xf0e6cc, cap: 0x8a1a1a, wine: 0x5a0a14, clear: 0xd8e0dc },
+    palm_pot: { pot: 0xb06a3a, earth: 0x3a2418, stem: 0x5a7a34, leaf: 0x3f7a34 },
+    coat_stand: { wood },
+    globe_lamp: { metal: brass, globe: 0xfff0c8 },
+  },
+  home: {
+    wardrobe: { wood: 0x7a4428, trim: 0x945832, panel: 0x86502e, metal: brass },
+    dresser: { wood: 0x7a4428, panel: 0x945832, top: 0x5e3420, metal: brass, glass: 0xc8d0cc },
+    nightstand: { wood: 0x7a4428, panel: 0x945832, top: 0x5e3420, metal: brass },
+    bed_iron: { iron, metal: brass, sheet: 0xf0e6d4, pillow: 0xf8f2e4 },
+    armchair: { cloth: 0x3f6a4a, seat: 0x4c7a56, trim: brass, wood },
+    sofa: { cloth: 0x9a2a28, seat: 0xb03632, trim: brass, wood },
+    radiator: { iron: 0xe8dcc0, metal: brass },
+    vase: { vase: 0x2f6a7a, stem: 0x4a7a34, bloom1: 0xe8405a, bloom2: 0xf6d050, bloom3: 0xf4f0f0, heart: 0xe8a830 },
+    table_lamp: { base: 0x2f6a5a, shade: 0xf0dcb0, lining: 0xfff4d8, trim: brass },
+    skirting: { wood }, cornice: { plaster: 0xf0e6d4 },
+  },
+  street: {
+    lamp_post: { iron: 0x24382e, glass: 0xffe8b0 },
+    bollard: { iron: 0x4a3226 },
+    bench_park: { wood: 0x8a6238, iron: 0x24382e },
+    crate: { wood: 0xb88a54, trim: 0x9a6e40 },
+    barrel: { wood: 0x9a6a3a, iron: 0x3a3a3c },
+    luggage: { leather: 0x8a4a24, cloth: 0x4a6a5a, leather2: 0xb8864a, trim: 0x5a3018, metal: brass },
+    trolley: { wood: 0x8a6238, iron: 0x2a3a34, metal: brass, leather: 0x8a4a24, cloth: 0x7a2a2a, leather2: 0xb8864a, trim: 0x5a3018 },
+    tub_tree: { wood: 0x3a6a4a, trim: 0x2e5a3c, earth: 0x3a2418, stem: 0x6a4a30, leaf: 0x4a8a3a },
+    bucket_flowers: { metal: 0xa8b0b4, stem: 0x4a7a34, bloom: 0xe8405a },
+  },
+  land: {
+    ...Object.fromEntries(['boulder_a', 'boulder_b', 'boulder_c', 'slab_a', 'crag_a'].map((n) => [n, { rock: 0xa89a88 }])),
+    ...Object.fromEntries(['saguaro_a', 'saguaro_b', 'saguaro_c', 'barrel_cactus'].map((n) => [n, { green: 0x4a8a5a, flower: 0xf8e8c0 }])),
+    ...Object.fromEntries(['boulder_a_snow', 'boulder_b_snow', 'boulder_c_snow', 'crag_a_snow'].map((n) => [n, { rock: 0x9890ae, snow: 0xf8f6fc }])),
+    log: { bark: 0x7a5a40, cut: 0xd8b488 },
+  },
+};
+
+/** One kit in rows; `far` shows the simple versions. */
+export function modelRow(kit: string, far = 0) {
+  const g = new THREE.Group();
+  const box = new THREE.Box3();
+  let x = 0, z = 0;
+  for (const [name, look] of Object.entries(LOOKS[kit])) {
+    const m = model(name, look, 1, { far, receiveShadow: true });
+    box.setFromObject(m);
+    if (box.isEmpty()) continue;
+    m.position.set(x - box.min.x, name === 'globe_lamp' ? 1.3 : 0, z);
+    x += box.max.x - box.min.x + 0.25;
+    g.add(m);
+    if (x > 5.2) { x = 0; z += 1.9; }
+  }
+  g.children.forEach((c) => { c.position.x -= 2.6; });
+  return g;
+}
+export const MODEL_KITS = Object.keys(LOOKS);

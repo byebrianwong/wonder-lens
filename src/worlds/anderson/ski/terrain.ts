@@ -1,11 +1,11 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildTerrain, type Placement } from '../../../engine/Builders';
 import { fluffyForest } from '../../../engine/Foliage';
 import { HeightGrid } from '../../../engine/HeightGrid';
 import { addGroundDetail, paintedDetailTexture } from '../../../engine/Ground';
 import { Rng, clamp, fbm, lerp, smoothstep } from '../../../engine/math';
 import { CH_OUT, VALLEY, Z, type Plan } from './plan';
+import { placeRocks } from '../../../engine/Rocks';
 
 /*
  * The mountain: snow in three nested grids (fine round the run, coarser further out, coarsest for the valley
@@ -70,26 +70,8 @@ export function buildMountain(plan: Plan, avoid: (x: number, z: number) => boole
 
   // ---------- crags: lumps of lilac rock with snow lying on their tops ----------
   {
-    const rockGeo: THREE.BufferGeometry[] = [], capGeo: THREE.BufferGeometry[] = [];
-    const lump = (x: number, z: number, s: number, sq = 1) => {
-      const y = ground(x, z);
-      const g = new THREE.DodecahedronGeometry(1, 1);
-      const p = g.attributes.position as THREE.BufferAttribute;
-      for (let i = 0; i < p.count; i++) {
-        const vx = p.getX(i), vy = p.getY(i), vz = p.getZ(i);
-        const k = 0.75 + fbm(vx * 1.7 + x, vz * 1.7 + z, 2) * 0.55;
-        p.setXYZ(i, vx * k * s, vy * k * s * sq * (vy > 0 ? 1.1 : 0.7), vz * k * s);
-      }
-      g.rotateY(rng.range(0, Math.PI * 2));
-      g.translate(x, y + s * sq * 0.35, z);
-      g.computeVertexNormals();
-      rockGeo.push(g.toNonIndexed());
-      // a cap of snow: the same lump squashed and lifted, cut to its top
-      const c = new THREE.SphereGeometry(s * 0.95, 9, 5, 0, Math.PI * 2, 0, Math.PI * 0.42);
-      c.scale(1, 0.55 * sq, 1);
-      c.translate(x, y + s * sq * 0.35 + s * sq * 0.42, z);
-      capGeo.push(c.toNonIndexed());
-    };
+    const crags: Array<Placement & { tall: number }> = [];
+    const lump = (x: number, z: number, s: number, sq = 1) => { crags.push({ x, y: ground(x, z) - s * 0.25, z, scale: s * 1.75, rot: rng.range(0, Math.PI * 2), tall: sq }); };
     // along the run, on the banks and slopes
     for (let i = 0; i < (lowDetail ? 40 : 70); i++) {
       const z = rng.range(Z.tip - 4, Z.edge);
@@ -108,12 +90,7 @@ export function buildMountain(plan: Plan, avoid: (x: number, z: number) => boole
       if (avoid(x, z)) continue;
       lump(x, z, rng.range(1.6, 3.6), rng.range(1, 1.6));
     }
-    const rockMat = new THREE.MeshLambertMaterial({ color: 0x9890ae, flatShading: true });
-    const capMat = new THREE.MeshLambertMaterial({ color: 0xf8f6fc });
-    const rocks = new THREE.Mesh(mergeGeometries(rockGeo, false)!, rockMat);
-    const caps = new THREE.Mesh(mergeGeometries(capGeo, false)!, capMat);
-    rocks.castShadow = true; rocks.receiveShadow = true; caps.receiveShadow = true;
-    group.add(rocks, caps);
+    group.add(placeRocks(crags, 0x787190, { snow: 0xf8f6fc, kinds: ['boulder_a', 'boulder_b', 'boulder_c'] }));
   }
 
   // ---------- firs dusted with snow ----------
