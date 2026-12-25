@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import { mergeStatic, mesh } from '../../../engine/Builders';
 import { charToon, boxUV, repeatUV } from '../../../engine/Paint';
-import { Spring, limbGeometry, outline, taperedTube, envelope } from '../../../engine/Rig';
+import { Spring, outline, taperedTube, envelope } from '../../../engine/Rig';
 import { Rng, TAU, clamp, lerp } from '../../../engine/math';
 import { metalPlates } from '../../ghibli/characterTextures';
 import { slate, deckPlanks } from '../../ghibli/propTextures';
-import { brick, clayTiles, doorBoards, legScales, timberWall } from './paint';
+import { brick, clayTiles, doorBoards, timberWall } from './paint';
+import { modelParts, type Look } from '../../../engine/Models';
 import type { Smoke } from './smoke';
 
 /*
@@ -59,7 +60,15 @@ export interface HowlCastle {
 /** Local z where the door sill (the tongue's hinge) is, and the three tongue planks' z ranges. */
 export const CASTLE_FRONT = 17.6;
 
-const UP = new THREE.Vector3(0, 1, 0), DOWN = new THREE.Vector3(0, -1, 0);
+const DOWN = new THREE.Vector3(0, -1, 0);
+
+/** the colours of the modelled parts (the `castle` kit, scripts/blender/kits/castle.py) */
+export const WORKS: Look = {
+  iron: 0x5e606c, iron2: 0x474953, rust: 0x86604a, rust2: 0x8c674c, rivet: 0x34343c, copper: 0x8e5c3c, brass: 0xd0a040, ivory: 0xe4d8b8, dark: 0x1e1a1c, red: 0xb03a2a,
+  beam: 0x563824, sill: 0x6e4a30, green: 0x3f7060, wall: 0xe0d0ac, crate: 0xa87c4c, leaf: 0x55803a, flower1: 0xd8483c, flower2: 0xf2c84a,
+  tile1: 0xb8603f, tile2: 0xa6523a, tile3: 0xc87850, slate1: 0x5e6e80, slate2: 0x4e5c70, brick: 0x9a5a40, pot: 0xb87048,
+  scale1: 0xc4aa74, scale2: 0x9c8250, claw: 0x2a2420,
+};
 
 /** A box given by its extents, with world-unit UVs. */
 function bx(x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, mat: THREE.Material, uv = 6) {
@@ -149,30 +158,6 @@ function plank(line: THREE.Vector3[], mat: THREE.Material, rail: THREE.Material)
   return g;
 }
 
-/** A bird's foot: a pad, three long front toes and a short back toe, with dark hooked claws. */
-function footGroup(skin: THREE.Material, claw: THREE.Material) {
-  const g = new THREE.Group();
-  const pad = new THREE.Mesh(new THREE.SphereGeometry(1, 14, 10), skin);
-  pad.scale.set(1.05, 0.6, 1.25); pad.position.set(0, -0.35, 0.3);
-  g.add(pad);
-  const toe = (a: number, L: number, r: number, back = false) => {
-    const dir = new THREE.Vector3(Math.sin(a), 0, Math.cos(a) * (back ? -1 : 1));
-    const p0 = new THREE.Vector3(0, -0.45, back ? -0.2 : 0.6);
-    const p2 = p0.clone().addScaledVector(dir, L).setY(-0.78);
-    const p1 = p0.clone().lerp(p2, 0.45).add(new THREE.Vector3(0, 0.45, 0));
-    const curve = new THREE.QuadraticBezierCurve3(p0, p1, p2);
-    g.add(new THREE.Mesh(taperedTube(curve, r, r * 0.4, 10, 8), skin));
-    const c = new THREE.Mesh(new THREE.ConeGeometry(r * 0.5, r * 2.2, 8), claw);
-    c.position.copy(p2).addScaledVector(dir, r * 0.7).add(new THREE.Vector3(0, -0.05, 0));
-    c.quaternion.setFromUnitVectors(UP, dir.clone().add(new THREE.Vector3(0, -0.6, 0)).normalize());
-    g.add(c);
-  };
-  toe(-0.55, 3.0, 0.42); toe(0, 3.7, 0.46); toe(0.55, 3.0, 0.42); toe(0, 1.9, 0.34, true);
-  g.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) m.castShadow = true; });
-  mergeStatic(g);
-  return g;
-}
-
 /**
  * Build the castle. `profile(z)` gives the height of the ride's path at a local z in front of the door when the
  * castle sits in its final place, so the unfolded tongue lies exactly under the Catbus's paws.
@@ -191,7 +176,6 @@ export function makeHowlCastle(o: { profile: (zLocal: number) => number; smoke: 
   // ---------- materials (shared by look-alike parts so they merge) ----------
   const iron = charToon({ map: metalPlates(0x5c5e6a, 0x8a5a3a, 1201), rim: 0.3 });
   const rust = charToon({ map: metalPlates(0x7e5c48, 0xa86a3a, 1203), rim: 0.3 });
-  const legIron = charToon({ map: metalPlates(0x4a4c58, 0x7a5a40, 1205), rim: 0.35 });
   const wallLit = timberWall({ wall: 0xe8d8b4, beam: 0x5a3a26, shutter: 0x3a6a5a, lit: true, seed: 1207 });
   const wallDark = timberWall({ wall: 0xd8c8a8, beam: 0x4a3222, shutter: 0x8a3a2a, lit: false, seed: 1209 });
   const timberL = charToon({ map: wallLit.map, emissive: 0xffc070, emissiveMap: wallLit.glow, emissiveIntensity: 1.3, rim: 0.25 });
@@ -203,8 +187,6 @@ export function makeHowlCastle(o: { profile: (zLocal: number) => number; smoke: 
   const wood = charToon({ map: deckPlanks(0x7a5a3a), rim: 0.2 });
   const dark = charToon({ color: 0x1e1a1c, rim: 0.1 });
   const winGlow = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffc870).multiplyScalar(1.5) });
-  const scales = charToon({ map: legScales(0xb8a070, 1215), rim: 0.35 });
-  const claw = charToon({ color: 0x2a2420, rim: 0.4 });
   const cloth = [0xe8e0d0, 0xc84a3a, 0x4a7aa8, 0xe8c050].map((c) => charToon({ color: c, rim: 0.2, side: THREE.DoubleSide }));
 
   // ---------- the hull: an iron box with a rounded belly round the room ----------
@@ -249,7 +231,7 @@ export function makeHowlCastle(o: { profile: (zLocal: number) => number; smoke: 
     const ex = s * 4.7, ey = 14.0, ez = 17.75;
     B.add(mesh(new THREE.TorusGeometry(1.32, 0.24, 8, 24), brass, ex, ey, ez));
     B.add(mesh(new THREE.CircleGeometry(1.2, 24), winGlow, ex, ey, ez - 0.12));
-    B.add(bx(ex - 0.06, ex + 0.06, ey - 1.2, ey + 1.2, ez - 0.1, ez + 0.05, dark), bx(ex - 1.2, ex + 1.2, ey - 0.06, ey + 0.06, ez - 0.1, ez + 0.05, dark));
+    B.add(bx(ex - 0.06, ex + 0.06, ey - 1.2, ey + 1.2, ez - 0.1, ez + 0.12, dark), bx(ex - 1.2, ex + 1.2, ey - 0.06, ey + 0.06, ez - 0.1, ez + 0.12, dark));
     const brow = bx(-1.9, 1.9, -0.18, 0.18, -0.7, 0.7, iron); brow.position.set(ex, ey + 1.75, ez - 0.1); brow.rotation.z = -s * 0.22; B.add(brow);
     // an iron eyelid that hangs half shut and blinks now and then
     const lid = new THREE.Group();
@@ -379,6 +361,17 @@ export function makeHowlCastle(o: { profile: (zLocal: number) => number; smoke: 
     const mm = m as THREE.Mesh;
     if (mm.isMesh && mm.material !== winGlow && !cloth.includes(mm.material as THREE.MeshToonMaterial)) outline(mm, 0x2a1e1a, 1.3, 0.14);
   }
+  // what stands out from the walls: plates, pipes, beams, shutters and tiles. The boxes under them cast the shadows.
+  const works = (name: string, parent: THREE.Object3D, cast = false) => {
+    for (const part of modelParts(name, { ...WORKS, glow: winGlow })) {
+      const m = new THREE.Mesh(part.geometry, part.material);
+      m.castShadow = cast; m.receiveShadow = true;
+      parent.add(m);
+    }
+    return parent;
+  };
+  works('castle_hull', base);
+  works('castle_top', topIn);
   base.add(cannons[0].g, cannons[1].g); topIn.add(cannons[2].g, vane, flag);
   for (const c of cannons) c.g.traverse((m) => { if ((m as THREE.Mesh).isMesh) m.castShadow = true; });
 
@@ -407,8 +400,6 @@ export function makeHowlCastle(o: { profile: (zLocal: number) => number; smoke: 
   for (const m of planks) if (m.material === deckM) outline(m, 0x2a1e1a, 1.2, 0.08);
 
   // ---------- legs: thigh, the backward-bending joint, a scaly shank and a clawed foot ----------
-  const thighGeo = limbGeometry(1.3, 0.85, 8.2, 12, 6), shinGeo = limbGeometry(0.74, 0.56, 8.8, 10, 6);
-  const footProto = footGroup(scales, claw);
   const A_LEN = 8.2, B_LEN = 8.8;
   // order: back left, front left, back right, front right (a walking sequence, a quarter cycle apart)
   const legs = [
@@ -417,13 +408,9 @@ export function makeHowlCastle(o: { profile: (zLocal: number) => number; smoke: 
     { hip: new THREE.Vector3(7.0, 4.4, -9), side: 1, phase: 0.5 },
     { hip: new THREE.Vector3(7.0, 4.4, 9), side: 1, phase: 0.75 },
   ].map((L) => {
-    const thigh = new THREE.Mesh(thighGeo, legIron), shin = new THREE.Mesh(shinGeo, scales);
-    const knee = new THREE.Mesh(new THREE.SphereGeometry(1.1, 14, 10), rust);
-    const foot = footProto.clone();
-    for (const m of [thigh, shin, knee]) { m.castShadow = true; root.add(m); }
-    outline(thigh, 0x2a1e1a, 1.3, 0.12); outline(shin, 0x2a1e1a, 1.3, 0.1);
-    root.add(foot);
-    return { ...L, thigh, shin, knee, foot, prev: 0, footW: new THREE.Vector3() };
+    const thigh = works('castle_thigh', new THREE.Group(), true), shin = works('castle_shin', new THREE.Group(), true), foot = works('castle_foot', new THREE.Group(), true);
+    root.add(thigh, shin, foot);
+    return { ...L, thigh, shin, foot, prev: 0, footW: new THREE.Vector3() };
   });
 
   // a cheap box for photo line-of-sight checks
@@ -575,7 +562,6 @@ export function makeHowlCastle(o: { profile: (zLocal: number) => number; smoke: 
         F.copy(H).addScaledVector(D, dist);
         L.thigh.position.copy(H);
         L.thigh.quaternion.setFromUnitVectors(DOWN, tmp.subVectors(J, H).normalize());
-        L.knee.position.copy(J);
         L.shin.position.copy(J);
         L.shin.quaternion.setFromUnitVectors(DOWN, tmp.subVectors(F, J).normalize());
         L.foot.position.copy(F);

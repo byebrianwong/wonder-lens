@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { WORKS } from '../worlds/dream/howl/castle';
 import { model, type Look } from '../engine/Models';
 
 /** Every Blender model in plain colours, for /gallery.html?w=models: a row for each kit. */
@@ -46,6 +47,8 @@ const LOOKS: Record<string, Record<string, Look>> = {
     ...Object.fromEntries(['boulder_a_snow', 'boulder_b_snow', 'boulder_c_snow', 'crag_a_snow'].map((n) => [n, { rock: 0x9890ae, snow: 0xf8f6fc }])),
     log: { bark: 0x7a5a40, cut: 0xd8b488 },
   },
+  castle: Object.fromEntries(['hull', 'top', 'thigh', 'shin', 'foot'].map((n) => [`castle_${n}`, { ...WORKS, glow: 0xffc870 }])),
+  totoro: Object.fromEntries(['body', 'arm', 'foot', 'ear'].flatMap((n) => [`totoro_${n}`, `totoro_${n}_small`]).map((n) => [n, { fur: 0x8b9098, belly: 0xeae5d6, mark: 0x64686e, claw: 0xf2efe6, nose: 0x23242b }])),
   catbus: Object.fromEntries(['body', 'head', 'whiskers', 'teeth', 'teeth_low', 'ear', 'eye', 'leg', 'tail', 'mouse', 'sign'].map((n) => [`catbus_${n}`, {
     fur: 0xe09a3c, stripe: 0x8a4a1c, under: 0xa8622a, cream: 0xf2dcae, inner: 0xe8b48c, dark: 0x3a2216, whisker: 0x3a2a20, nose: 0x8a3a2c, mouth: 0x5a1418, tooth: 0xf6f0dc,
     seat: 0xd98a3a, mouse: 0x9c9890, pink: 0xe0a49a, wood, trim: 0x8a5c36, tin: 0x4a3a34, metal: brass, glow: 0xfff0a0, amber: 0xf0a020, pupil: 0x1a1008, shine: 0xffffff, lamp: 0xff5a4a,

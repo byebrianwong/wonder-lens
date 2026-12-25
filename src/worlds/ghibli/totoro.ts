@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import { charToon } from '../../engine/Paint';
-import { sculpt, profileShape, limbGeometry, Rig, band, Spring, envelope, easeOutBack, easeInOut, LookAt, outline } from '../../engine/Rig';
-import { clamp, lerp, noise2, Rng, smoothstep, TAU } from '../../engine/math';
-import { sphereFur, css, umbrellaCloth, burlap, leafTexture, grinTexture } from './characterTextures';
-import { type Character, surfaceAt, polarAtHeight, alignTo, dirArr, blinkAmount, surfaceMouth } from './character';
+import { skinModels, type Piece } from '../../engine/SkinModel';
+import type { Look } from '../../engine/Models';
+import { profileShape, Rig, band, Spring, envelope, easeOutBack, easeInOut, LookAt, outline } from '../../engine/Rig';
+import { clamp, lerp, Rng, TAU } from '../../engine/math';
+import { umbrellaCloth, burlap, leafTexture, grinTexture } from './characterTextures';
+import { type Character, surfaceAt, polarAtHeight, alignTo, blinkAmount, surfaceMouth } from './character';
 
 export interface TotoroOpts {
   color?: number; belly?: number; scale?: number; chevrons?: boolean; leaf?: boolean; umbrella?: boolean; bag?: boolean;
@@ -46,79 +48,6 @@ const ROAR = 2.6, JUMP = 1.45, HOP = 0.5;
 const BODY: Array<[number, number]> = [
   [4.95, 0], [4.87, 0.5], [4.66, 1.0], [4.22, 1.38], [3.6, 1.6], [2.85, 1.82], [2.0, 1.97], [1.2, 1.9], [0.55, 1.5], [0.14, 0.85], [0.0, 0.0],
 ];
-
-/** The outline of the belly, as a mask W wide. Every Totoro of a size has the same one, so it is worked out once. */
-const bellies = new Map<string, HTMLCanvasElement>();
-function bellyShape(W: number, bellyTop: number, bellyBottom: number) {
-  const key = `${W} ${bellyTop} ${bellyBottom}`, had = bellies.get(key);
-  if (had) return had;
-  const H = W / 2;
-  const mask = document.createElement('canvas');
-  mask.width = W; mask.height = H;
-  const mg = mask.getContext('2d')!;
-  const img = mg.createImageData(W, H);
-  const P = (bellyTop + bellyBottom) / 2, B = (bellyBottom - bellyTop) / 2, A = 0.95;
-  const y0 = Math.floor((bellyTop - 0.1) / Math.PI * H), y1 = Math.ceil((bellyBottom + 0.1) / Math.PI * H);
-  const x0 = Math.floor((0.25 - 0.2) * W), x1 = Math.ceil((0.25 + 0.2) * W);
-  for (let y = Math.max(0, y0); y < Math.min(H, y1); y++) {
-    const polar = ((y + 0.5) / H) * Math.PI;
-    for (let x = x0; x < x1; x++) {
-      const around = ((x + 0.5) / W - 0.25) * TAU;
-      // a rounded shield: wider towards the bottom, with a ragged furry edge
-      const widen = lerp(0.82, 1.08, clamp((polar - bellyTop) / (2 * B), 0, 1));
-      let e = (around / (A * widen)) ** 2 + ((polar - P) / B) ** 2;
-      e += (noise2(x * 0.09, y * 0.09) - 0.5) * 0.16 + (noise2(x * 0.5, y * 0.25) - 0.5) * 0.08;
-      const a = 1 - smoothstep(0.9, 1.0, e);
-      img.data[(y * W + x) * 4 + 3] = Math.round(a * 255);
-    }
-  }
-  mg.putImageData(img, 0, 0);
-  bellies.set(key, mask);
-  return mask;
-}
-
-interface SkinOpts { fur: number; belly: number | null; chevrons: boolean; seed: number; w: number; bellyTop: number; bellyBottom: number; chevronRows: Array<{ polar: number; around: number[] }> }
-
-/** One picture for each kind of Totoro: a world can have the same one in several scenes, and painting it takes a while. */
-const skins = new Map<string, THREE.Texture>();
-function totoroSkin(o: SkinOpts) {
-  const key = JSON.stringify(o), had = skins.get(key);
-  if (had) return had;
-  const skin = paintSkin(o);
-  skins.set(key, skin);
-  return skin;
-}
-
-/** Fur with the cream belly and chevrons painted on, for the sculpted body (sphere UVs). */
-function paintSkin(o: SkinOpts) {
-  const W = o.w;
-  const p = sphereFur(o.fur, o.seed, { w: W, contrast: 1 });
-  if (o.belly !== null) {
-    const cream = sphereFur(o.belly, o.seed + 1, { w: W, contrast: 0.55 });
-    cream.g.globalCompositeOperation = 'destination-in';
-    cream.g.drawImage(bellyShape(W, o.bellyTop, o.bellyBottom), 0, 0);
-    p.g.drawImage(cream.canvas, 0, 0);
-    if (o.chevrons) {
-      const k = W / 1024;
-      for (const row of o.chevronRows) for (const around of row.around) {
-        p.at(dirArr(around, row.polar), (g) => {
-          g.rotate(around * 0.35);
-          g.scale(0.85 * k, 0.95 * k);
-          // a thick arrowhead pointing up with curved legs, brushed at the edges
-          g.fillStyle = css(o.fur, 0.78);
-          g.beginPath();
-          g.moveTo(0, -15); g.quadraticCurveTo(12, -4, 23, 11); g.lineTo(13, 12); g.quadraticCurveTo(6, 3, 0, -1);
-          g.quadraticCurveTo(-6, 3, -13, 12); g.lineTo(-23, 11); g.quadraticCurveTo(-12, -4, 0, -15);
-          g.fill();
-        });
-      }
-      // cream hairs brushed back over the marks so they sit in the fur
-      const c0 = Math.min(...o.chevronRows.map((r) => r.polar)) / Math.PI, c1 = Math.max(...o.chevronRows.map((r) => r.polar)) / Math.PI;
-      p.fur({ n: Math.round(700 * k), colors: [css(o.belly, 1.02), css(o.belly, 0.94)], len: [9 * k, 18 * k], width: [2.5 * k, 5 * k], alpha: [0.15, 0.35], y: [c0 - 0.04, c1 + 0.04], x: [0.13, 0.37] });
-    }
-  }
-  return p.texture();
-}
 
 /** A round eye: dark rim, white, pupil and a catchlight, with an eyelid that closes over it. Faces +z. */
 function makeEye(r: number, furColor: number, pupilK = 0.42) {
@@ -190,12 +119,15 @@ export function makeUmbrella(radius: number, color: number) {
   return { group: g, canopy };
 }
 
+// where his arms, ears and feet join him (the -x one for s = -1)
+type At = [number, number, number];
+const ARM = (s: number): At => [s * 1.5, 3.05, 0.15], EAR = (s: number): At => [s * 0.58, 4.68, -0.05], FOOT = (s: number): At => [s * 0.78, 0.05, 0.3];
+
 export function makeTotoro(o: TotoroOpts = {}): Totoro {
   const scale = o.scale ?? 1;
   const g = new THREE.Group();
   const furColor = o.color ?? 0x8b9098;
   const big = scale > 0.8;
-  const seed = Math.round(furColor / 97);
   const rng = new Rng(7 + Math.round(scale * 100));
 
   // ----- body shape -----
@@ -206,15 +138,6 @@ export function makeTotoro(o: TotoroOpts = {}): Totoro {
   });
   const pY = (y: number) => polarAtHeight(shape, y);
 
-  const bellyTop = pY(3.1), bellyBottom = pY(0.5);
-  const skin = totoroSkin({
-    fur: furColor, belly: o.belly === -1 ? null : (o.belly ?? 0xeae5d6), chevrons: o.chevrons !== false, seed, w: big ? 2048 : 1024,
-    bellyTop, bellyBottom,
-    chevronRows: [{ polar: pY(2.9), around: [-0.34, 0, 0.34] }, { polar: pY(2.5), around: [-0.52, -0.175, 0.175, 0.52] }],
-  });
-  const furMat = charToon({ map: skin, rim: 0.45 });
-  const limbFur = charToon({ map: sphereFur(furColor, seed + 3, { w: 512 }).texture(), rim: 0.45 });
-  const clawMat = charToon({ color: 0xf2efe6, rim: 0.2, shade: 0xb8bccf });
   const ink = 0x24252e;
 
   // ----- skeleton -----
@@ -223,6 +146,9 @@ export function makeTotoro(o: TotoroOpts = {}): Totoro {
     { name: 'hips', parent: 'root', at: [0, 1.1, 0] },
     { name: 'chest', parent: 'hips', at: [0, 2.4, 0] },
     { name: 'head', parent: 'chest', at: [0, 3.35, 0.05] },
+    ...[-1, 1].flatMap((s) => [
+      { name: `arm${s}`, parent: 'chest', at: ARM(s) }, { name: `ear${s}`, parent: 'head', at: EAR(s) }, { name: `foot${s}`, parent: 'root', at: FOOT(s) },
+    ]),
   ]);
   const B = rig.bones;
   const weights = (p: THREE.Vector3) => {
@@ -230,8 +156,18 @@ export function makeTotoro(o: TotoroOpts = {}): Totoro {
     const hips = 1 - band(p.y, 1.25, 2.35);
     return { hips, chest: Math.max(0, 1 - hips - head), head };
   };
-  const body = rig.skin(sculpt(shape, big ? 72 : 48, big ? 48 : 32), furMat, weights);
-  outline(body, ink, 1.5, 0.04);
+  // his coat, arms, ears and feet are modelled in Blender (the `totoro` kit), all in one skinned mesh
+  const tag = big ? '' : '_small', bellyColor = o.belly === -1 ? furColor : (o.belly ?? 0xeae5d6);
+  const look0: Look = { fur: furColor, belly: bellyColor, claw: 0xf2efe6, nose: 0x23242b };
+  if (o.chevrons !== false) look0.mark = new THREE.Color(furColor).multiplyScalar(0.72);
+  const pieces: Piece[] = [{ model: `totoro_body${tag}`, look: look0, at: [0, 0, 0], joint: (p) => Object.entries(weights(p)) }];
+  for (const s of [-1, 1]) {
+    pieces.push({ model: `totoro_arm${tag}`, look: look0, at: ARM(s), mirror: s < 0, joint: `arm${s}` });
+    pieces.push({ model: `totoro_foot${tag}`, look: look0, at: FOOT(s), mirror: s < 0, joint: `foot${s}` });
+    pieces.push({ model: `totoro_ear${tag}`, look: look0, at: EAR(s), mirror: s < 0, joint: `ear${s}` });
+  }
+  skinModels(rig, pieces, { rim: 0.45, self: 0.06 });
+  const ears = [B['ear-1'], B.ear1], arms = [B['arm-1'], B.arm1], feet = [B['foot-1'], B.foot1];
 
   // helper: put an object on the head joint at a rest-space position
   const onBone = (bone: string, obj: THREE.Object3D, at: THREE.Vector3) => {
@@ -249,13 +185,6 @@ export function makeTotoro(o: TotoroOpts = {}): Totoro {
     onBone('head', e.group, sp.p.clone().addScaledVector(sp.n, -0.07));
     eyes.push(e);
   }
-  {
-    const sp = surfaceAt(shape, 0, pY(3.86));
-    const nose = new THREE.Mesh(new THREE.SphereGeometry(1, 18, 12), charToon({ color: 0x23242b, rim: 0.15 }));
-    nose.scale.set(0.2, 0.11, 0.1);
-    alignTo(nose, sp.n);
-    onBone('head', nose, sp.p.clone().addScaledVector(sp.n, 0.02));
-  }
   // whiskers: three thin curved strands on each cheek
   const whiskerMat = charToon({ color: 0x2a2b32, rim: 0 });
   for (const s of [-1, 1]) for (let i = 0; i < 3; i++) {
@@ -269,62 +198,8 @@ export function makeTotoro(o: TotoroOpts = {}): Totoro {
     onBone('head', w, a);
   }
   // the mouth: a patch lying on the face that opens from a line into a huge grin full of teeth
-  const mouth = surfaceMouth({ shape, rig, weights, top: pY(3.62), drop: pY(2.7) - pY(3.62), halfWidth: 0.8, tex: grinTexture() });
+  const mouth = surfaceMouth({ shape, rig, weights, top: pY(3.62), drop: pY(2.7) - pY(3.62), halfWidth: 0.8, tex: grinTexture(), lift: 0.08 });
   let mouthOpen = -1;
-
-  // ears: tall leaf shapes on top of the head
-  const earGeo = new THREE.LatheGeometry([
-    new THREE.Vector2(0.001, -0.2), new THREE.Vector2(0.21, -0.08), new THREE.Vector2(0.27, 0.2), new THREE.Vector2(0.25, 0.5),
-    new THREE.Vector2(0.15, 0.85), new THREE.Vector2(0.05, 1.04), new THREE.Vector2(0.001, 1.1),
-  ], 16);
-  earGeo.scale(1, 1, 0.62);
-  const ears: THREE.Object3D[] = [];
-  for (const s of [-1, 1]) {
-    const pivot = new THREE.Group();
-    const ear = new THREE.Mesh(earGeo, limbFur);
-    pivot.add(ear);
-    pivot.rotation.set(-0.08, 0, -s * 0.16);
-    onBone('head', pivot, new THREE.Vector3(s * 0.58, 4.68, -0.05));
-    outline(ear, ink, 1.4, 0.035);
-    ears.push(pivot);
-  }
-
-  // ----- arms (pivot at the shoulder, hanging down) -----
-  const armGeo = limbGeometry(0.43, 0.33, 1.3);
-  const arms: THREE.Group[] = [];
-  for (const s of [-1, 1]) {
-    const shoulder = new THREE.Group();
-    const arm = new THREE.Mesh(armGeo, limbFur);
-    shoulder.add(arm);
-    // three claws at the end of the paw
-    for (let i = -1; i <= 1; i++) {
-      const claw = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.2, 8), clawMat);
-      claw.position.set(i * 0.13, -1.58, 0.16);
-      claw.rotation.x = Math.PI - 0.5;
-      shoulder.add(claw);
-    }
-    onBone('chest', shoulder, new THREE.Vector3(s * 1.5, 3.05, 0.15));
-    outline(arm, ink, 1.4, 0.035);
-    arms.push(shoulder);
-  }
-  // ----- feet -----
-  const feet: THREE.Group[] = [];
-  for (const s of [-1, 1]) {
-    const foot = new THREE.Group();
-    const f = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 14), limbFur);
-    f.scale.set(0.6, 0.3, 0.82);
-    f.position.set(0, 0.2, 0.2);
-    foot.add(f);
-    for (let i = -1; i <= 1; i++) {
-      const claw = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.2, 8), clawMat);
-      claw.position.set(i * 0.22, 0.13, 0.98);
-      claw.rotation.x = Math.PI / 2;
-      foot.add(claw);
-    }
-    onBone('root', foot, new THREE.Vector3(s * 0.78, 0.05, 0.3));
-    outline(f, ink, 1.4, 0.035);
-    feet.push(foot);
-  }
 
   // ----- props -----
   if (o.leaf) {

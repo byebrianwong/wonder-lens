@@ -478,7 +478,7 @@ export const DreamWorld: WorldDef = {
   accent: '#e8a040',
   accent2: '#2a4a7a',
   fov: 70,
-  models: ['catbus'],
+  models: ['catbus', 'totoro', 'castle'],
   build,
 };
 

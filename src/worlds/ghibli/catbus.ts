@@ -259,7 +259,7 @@ export function makeCatbus(): Catbus {
       mice.forEach((m, i) => { m.m.position.y = m.y + Math.abs(Math.sin(gait + i)) * 0.05 * m1; });
 
       // ---- the grin: the jaw drops with a little overshoot, holds, and shuts again ----
-      B.jaw.rotation.x = open * 0.24;
+      B.jaw.rotation.x = open * 0.2;
     },
   };
   return ch;

@@ -314,6 +314,8 @@ def body():
 
     def flow(p):
         q = np.tile([0.0, -0.18, -1.0], (len(p), 1))
+        # over the rump, where the coat would stand straight out, it falls to the ground
+        q[:, 1] -= 1.6 * smooth(-3.0, -3.6, p[:, 2])
         # the coat parts round the windows
         for z in WINDOWS:
             near = smooth(0.95, 0.5, np.abs(p[:, 2] - z))[:, None] * smooth(0.95, 0.55, np.abs(p[:, 1] - AXIS - 0.4))[:, None]

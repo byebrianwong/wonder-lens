@@ -147,23 +147,6 @@ export function doorBoards(color: number, seed = 651) {
   return p.texture({ wrap: false });
 }
 
-/** Overlapping scales for the castle's bird legs (a cylinder: u around, v along). */
-export function legScales(color: number, seed = 661) {
-  const W = 128, H = 256;
-  const p = new Painter(W, H, seed).fill(css(color, 0.6));
-  const g = p.g, rng = p.rng;
-  const rows = 14, cols = 5;
-  for (let r = 0; r < rows; r++) for (let c = -1; c <= cols; c++) {
-    const x = (c + (r % 2) * 0.5) * (W / cols), y = r * (H / rows), w = W / cols, h = H / rows;
-    const gr = g.createLinearGradient(0, y, 0, y + h * 1.3);
-    gr.addColorStop(0, css(color, rng.range(1.05, 1.2))); gr.addColorStop(1, css(color, 0.72));
-    g.fillStyle = gr;
-    g.beginPath(); g.moveTo(x, y); g.lineTo(x + w, y); g.lineTo(x + w, y + h * 0.7); g.quadraticCurveTo(x + w / 2, y + h * 1.35, x, y + h * 0.7); g.fill();
-    g.strokeStyle = css(color, 0.5); g.lineWidth = 1.2; g.stroke();
-  }
-  return p.texture({ repeat: [2, 2] });
-}
-
 /**
  * A painted view of the meadow at golden hour, for the room's windows: warm sky, snowy peaks, the lake and
  * flowers in the grass. `variant` shifts the composition so the windows do not all show the same picture.

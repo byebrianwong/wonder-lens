@@ -74,8 +74,8 @@ export function buildKodamaRider(ctx: SetContext) {
 export function buildFoxsquirrelRider(ctx: SetContext) {
   const secrets = secretsOf(ctx);
   const mid = ctx.mount.catbus.group.getObjectByName('mid')!;
-  // the perch is in the 'mid' bone's space (the bone sits 2 above the paws); the back's top is 1.35 above it
-  const SEAT = new THREE.Vector3(0.55, 1.28, 0.95);
+  // the perch is in the 'mid' bone's space (the bone sits 2 above the paws); the back's top is about 1.3 above it
+  const SEAT = new THREE.Vector3(0.55, 1.2, 0.95);
   const perch = new THREE.Group();
   perch.position.copy(SEAT);
   mid.add(perch);
