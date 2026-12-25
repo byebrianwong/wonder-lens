@@ -3,6 +3,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import isChromatic from 'chromatic/isChromatic';
 import type { ArgTypes } from '@storybook/html-vite';
 import { Renderer } from '../engine/Renderer';
+import { measurePose } from '../engine/Skin';
 import { Sky } from '../engine/Sky';
 import { toon } from '../engine/Builders';
 import { applyLighting, emptyLightingState, makeLighting, type LightKey } from '../game/lighting';
@@ -125,6 +126,7 @@ export function stage(object: THREE.Object3D, o: StageOptions = {}): HTMLElement
   for (let i = 0; i < steps; i++) { t += STEP; o.update?.(STEP, t); }
   object.updateMatrixWorld(true);
   object.traverse((m) => { if ((m as THREE.Mesh).isMesh) { m.castShadow = true; m.receiveShadow = true; } });
+  measurePose(object);
 
   // frame the asset
   const box = new THREE.Box3().setFromObject(object);

@@ -7,6 +7,8 @@ import { Ride } from '../game/Ride';
 import { applyLighting, emptyLightingState } from '../game/lighting';
 import { WORLDS } from '../worlds';
 import { captionIndexAtZ, makeCurve } from '../worlds/anderson/layout';
+import { loadModels } from '../engine/Models';
+import { setDetail } from '../engine/Detail';
 
 /*
  * Dev-only snapshot page: open /shot.html while the dev server runs. It builds a world, parks the ride at one
@@ -17,6 +19,7 @@ import { captionIndexAtZ, makeCurve } from '../worlds/anderson/layout';
  *  yaw, pitch (degrees, relative to the rider's view), settle (s), fov
  *  cam=x,y,z&look=x,y,z (free camera instead of the rider's seat)
  *  focus=<caption index> (build only the scenes near that story beat), low=1 (the low-detail build)
+ *  detail=<k> (scales the distances at which models and trees swap to simpler versions; 100 = never)
  *  W, H (pixels); act=<fn name on window> optional
  * `window.__again('z=..&yaw=..')` takes another picture of the same built world.
  */
@@ -28,6 +31,8 @@ const renderer = new Renderer(canvas, { size: { width: W, height: H }, pixelRati
 const def = WORLDS.find((w) => w.id === (q.get('w') ?? 'anderson'))!;
 const rig = new CameraRig(+(q.get('fov') ?? def.fov), renderer.aspect);
 const audio = new AudioEngine();
+setDetail(+(q.get('detail') ?? (q.get('low') === '1' ? 0.6 : 1)));
+await loadModels(def.models ?? []);
 const t0 = performance.now();
 let focusCaption = q.has('beat') ? +q.get('beat')! : undefined;
 if (def.id === 'anderson' && focusCaption === undefined && q.get('all') !== '1') {
@@ -66,6 +71,26 @@ const run = (q: URLSearchParams) => {
   rig.pitch = rig.pitchT = THREE.MathUtils.degToRad(+(q.get('pitch') ?? 0));
   const steps = Math.max(1, Math.round(settle / STEP));
   for (let i = 0; i < steps; i++) step(q);
+};
+/** Dev helper: which parts of the picture cost draw calls (by photo subject where there is one, else by place in the tree). */
+(window as unknown as { __calls: unknown }).__calls = (sortBy: "calls" | "tris" = "calls") => {
+  const owner = new Map<THREE.Object3D, string>();
+  for (const s of world.subjects) owner.set(s.group, s.id);
+  const frustum = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(rig.camera.projectionMatrix, rig.camera.matrixWorldInverse));
+  const rows = new Map<string, { calls: number; shadow: number; tris: number }>();
+  world.scene.traverseVisible((o) => {
+    const m = o as THREE.Mesh;
+    if (!(m.isMesh || (o as THREE.Points).isPoints || (o as THREE.Sprite).isSprite) || !m.layers.test(rig.camera.layers)) return;
+    if (m.frustumCulled && !frustum.intersectsObject(m)) return;
+    let name = '', path: string[] = [];
+    for (let p: THREE.Object3D | null = o; p && p !== world.scene; p = p.parent) { if (owner.has(p)) { name = owner.get(p)!; break; } path.unshift(p.name || String(p.parent?.children.indexOf(p))); }
+    const key = name || path.slice(0, 4).join('/');
+    const r = rows.get(key) ?? { calls: 0, shadow: 0, tris: 0 };
+    r.calls++; if (m.castShadow) r.shadow++;
+    r.tris += (m.geometry.index?.count ?? m.geometry.attributes.position?.count ?? 0) / 3 * ((m as THREE.InstancedMesh).isInstancedMesh ? (m as THREE.InstancedMesh).count : 1);
+    rows.set(key, r);
+  });
+  return [...rows].sort((a, b) => (sortBy === "tris" ? b[1].tris - a[1].tris : b[1].calls - a[1].calls)).slice(0, 40).map(([k, r]) => `${r.calls} calls (${r.shadow} cast) ${Math.round(r.tris)} tris  ${k}`);
 };
 const step = (q: URLSearchParams) => {
   const free = q.get('cam');

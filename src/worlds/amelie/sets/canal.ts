@@ -6,7 +6,7 @@ import { Rng, TAU, clamp, lerp, smoothstep } from '../../../engine/math';
 import { SETS, Y } from '../layout';
 import { ribbon, subCurve, wallStrip, type BuiltSet, type SetContext, optimize } from '../common';
 import { BAY, STOREY, parisBuilding, streetPalette, chimneyStacks, tiled } from '../buildings';
-import { bench, parisLamps } from '../props';
+import { benches, parisLamps } from '../props';
 import { ashlar, cobbles, css, PAL, pavement, lettering } from '../textures';
 import { lightShaft } from '../lens';
 
@@ -232,7 +232,11 @@ export function buildCanal(ctx: SetContext): Canal {
   }
   decor.add(fluffyForest({ shape: 'broad', trunk: 0x9a9480, leaves: [0x3f6a32, 0x4a7a3a, 0x355e2a, 0x5a8a42] }, trees, rng, { castShadow: true, variants: 3 }));
   decor.add(parisLamps(lampPl));
-  for (let z = C.z0 - 30; z > C.tunnel0 + 20; z -= 34) for (const s of [-1, 1]) { const p = road.side(z, s * (C.half + 2.6), Q); const b = bench(1.1); b.position.copy(p); b.rotation.y = road.faceRoad(z, s); decor.add(b); }
+  {
+    const seats: Placement[] = [];
+    for (let z = C.z0 - 30; z > C.tunnel0 + 20; z -= 34) for (const s of [-1, 1]) { const p = road.side(z, s * (C.half + 2.6), Q); seats.push({ x: p.x, y: p.y, z: p.z, scale: 1.1, rot: road.faceRoad(z, s) }); }
+    decor.add(benches(seats));
+  }
 
   // ---------- footbridges across the canal ----------
   const bridges: Canal['bridges'] = [];

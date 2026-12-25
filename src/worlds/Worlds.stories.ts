@@ -69,7 +69,8 @@ export const AmelieRueDesTroisFreres = view(AmelieWorld, 0);
 export const AmelieGrocer = view(AmelieWorld, 1);
 export const AmelieCafe = view(AmelieWorld, 2);
 export const AmelieCremeBrulee = view(AmelieWorld, 3);
-export const AmelieBedroom = view(AmelieWorld, 4);
+// parked as the room opens up, with the bed and the pig lamp ahead
+export const AmelieBedroom: Story = { ...view(AmelieWorld, 4), args: { beat: 4, after: 0.004 } };
 export const AmelieRooftops = view(AmelieWorld, 5);
 export const AmelieSacreCoeur = view(AmelieWorld, 6);
 export const AmelieCanal = view(AmelieWorld, 7);

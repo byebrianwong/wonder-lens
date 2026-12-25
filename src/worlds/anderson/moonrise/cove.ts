@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { box, cyl, glow, mesh, sphere } from '../../../engine/Builders';
+import { box, cyl, glow, mesh, sphere, type Placement } from '../../../engine/Builders';
 import { Painter } from '../../../engine/Paint';
 import { envelope, Spring } from '../../../engine/Rig';
 import { Rng, TAU, clamp, lerp } from '../../../engine/math';
@@ -9,6 +9,7 @@ import { texMat } from '../kit';
 import { COVE } from './plan';
 import { MK, boardSign, canvasCloth, stoneLetters } from './textures';
 import { KID, bake, flat, kittenBasket, lighten, recordPlayer, scoutKid, suzyKid, unify, type Kid } from './figures';
+import { placeRocks } from '../../../engine/Rocks';
 
 /*
  * Mile 3.25 Tidal Inlet: the cove Sam and Suzy make their camp in and name Moonrise Kingdom. A crescent of
@@ -121,11 +122,12 @@ export function buildCove(ground: (x: number, z: number) => number): Cove {
     group.add(m);
   }
   // rocks at the horns of the cove
+  const horns: Placement[] = [];
   for (let k = 0; k < 18; k++) {
     const z = k < 9 ? rng.range(-1346, -1360) : rng.range(-1410, -1424), x = rng.range(-26, -12);
-    const r = new THREE.Mesh(new THREE.DodecahedronGeometry(rng.range(0.6, 1.6), 0), flat(0x857c70, 0.2));
-    r.position.set(x, ground(x, z) - 0.2, z); r.rotation.set(rng.range(0, 3), rng.range(0, 3), 0); r.scale.y = 0.65; add(r);
+    horns.push({ x, z, y: ground(x, z) - 0.1, scale: rng.range(0.6, 1.6) * 1.7, rot: rng.range(0, 3) + rng.range(0, 3) });
   }
+  add(placeRocks(horns, 0x6b6256));
   unify(statics);
   statics.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } });
   optimize(statics);

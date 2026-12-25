@@ -6,7 +6,7 @@ import { Rng, TAU, clamp, lerp, smoothstep } from '../../../engine/math';
 import { SETS } from '../layout';
 import { ribbon, subCurve, wallStrip, type BuiltSet, type SetContext, optimize } from '../common';
 import { BAY, STOREY, chimneyStacks, facadeMaterial, parisBuilding, plasterMat, streetPalette, zincMat } from '../buildings';
-import { bistroChair, bistroTable, bollards, parisLamps, toonE } from '../props';
+import { bollards, parisLamps, terrace, toonE } from '../props';
 import { ashlar, cobbles, pavement } from '../textures';
 import { eiffelTower } from '../landmarks';
 import { lightShaft } from '../lens';
@@ -104,11 +104,7 @@ export function buildFinale(ctx: SetContext): Finale {
   for (let z = zA - 10, i = 0; z > zT + 10; z -= 24, i++) { const p = road.side(z, (i % 2 ? 1 : -1) * 3.9, 0.14); lampPl.push({ x: p.x, y: p.y, z: p.z, scale: 0.95, rot: 0 }); }
   for (let z = zA - 4; z > zT + 4; z -= 2.6) for (const s of [-1, 1]) { const p = road.side(z, s * 3.3, 0.14); bol.push({ x: p.x, y: p.y, z: p.z, scale: 0.9, rot: 0 }); }
   decor.add(parisLamps(lampPl), bollards(bol));
-  for (let i = 0; i < 3; i++) {
-    const p = road.side(-1520 - i * 3, -4.4, 0.14);
-    const t = bistroTable(); t.position.copy(p); decor.add(t);
-    for (const s of [-1, 1]) { const c = bistroChair(); c.position.copy(p).add(new THREE.Vector3(0, 0, s * 0.72)); c.rotation.y = s > 0 ? Math.PI : 0; decor.add(c); }
-  }
+  decor.add(terrace([0, 1, 2].map((i) => road.side(-1520 - i * 3, -4.4, 0.14).clone())));
 
   // ---------- the terrace over Paris ----------
   const tY = road.at(zT).y;

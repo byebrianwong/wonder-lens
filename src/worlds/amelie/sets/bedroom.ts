@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { box, cyl, glow, mesh } from '../../../engine/Builders';
+import { box, cyl, glow, mesh, type Placement } from '../../../engine/Builders';
+import { model, placeModel } from '../../../engine/Models';
 import { charToon, Painter, repeatUV } from '../../../engine/Paint';
 import { Rng, TAU, clamp, lerp, smoothstep } from '../../../engine/math';
 import { envelope } from '../../../engine/Rig';
@@ -121,7 +122,6 @@ export function buildBedroom(ctx: SetContext): Bedroom {
   const zc = (z0 + z1) / 2, D = z0 - z1;
 
   const wallM = new THREE.MeshLambertMaterial({ map: damask(0xc02a24, 0x6a1010, 137), emissive: 0x200404 });
-  const skirt = toonE(0x2f4a2a, 0.08);
   const floorM = new THREE.MeshLambertMaterial({ map: boards(0xa87040, 139) });
   const ceilM = toonE(0xf0e0c0, 0.1);
   const wood = charToon({ color: 0x5a3420, rim: 0.3, emissive: new THREE.Color(0x140804) });
@@ -132,10 +132,13 @@ export function buildBedroom(ctx: SetContext): Bedroom {
   const floor = tiled(HW * 2, 0.4, D + 8, floorM, 4, 4, 0, y0 - 0.2, zc + 4); floor.receiveShadow = true; arch.add(floor);
   for (const s of [-1, 1]) {
     arch.add(tiled(0.4, H, D + 8, wallM, 2.6, 2.6, s * HW, y0 + H / 2, zc + 4));
-    decor.add(box(0.2, 0.5, D + 8, skirt, s * (HW - 0.25), y0 + 0.25, zc + 4));
   }
   arch.add(tiled(HW * 2, 0.4, D + 8, ceilM, 4, 4, 0, y0 + H + 0.2, zc + 4));
-  decor.add(box(HW * 2, 0.5, 0.5, toonE(0xe8d4b0, 0.1), 0, y0 + H - 0.2, z1 + 0.3));
+  // skirting board and cornice, in lengths along the walls (they sit in the wall a little)
+  const run = (s: number, k: number, y: number) => { const out: Placement[] = []; for (let z = z0 + 8 - k / 2; z > z1; z -= k) out.push({ x: s * (HW - 0.18), y, z, scale: k, rot: (-s * Math.PI) / 2 }); return out; };
+  const across = (k: number, y: number, open: number) => { const out: Placement[] = []; for (let x = -HW + k / 2; x < HW; x += k) if (Math.abs(x) - k / 2 > open) out.push({ x, y, z: z1 + 0.28, scale: k, rot: 0 }); return out; };
+  decor.add(placeModel('skirting', { wood: 0x34523a }, [...run(-1, 3.2, y0), ...run(1, 3.2, y0), ...across(3, y0, 2.9)], { self: 0.1, castShadow: false, receiveShadow: true }));
+  decor.add(placeModel('cornice', { plaster: 0xf2e2c4 }, [...run(-1, 4, y0 + H), ...run(1, 4, y0 + H), ...across(4, y0 + H, -1)], { self: 0.12, castShadow: false }));
   arch.add(tiled(HW * 2, H, 0.4, wallM, 2.6, 2.6, 0, y0 + H / 2, z0 + 8));
   // the window wall: French windows open onto the evening, with net curtains that blow in
   const winW = 3.4, winH = 8.4;
@@ -173,14 +176,13 @@ export function buildBedroom(ctx: SetContext): Bedroom {
   decor.add(lightShaft(new THREE.Vector3(0, y0 + winH - 0.5, z1 - 1), new THREE.Vector3(0, y0, z1 + 18), 7, 0xffb070, 0.16));
 
   // ---------- the bed, the paintings, the pig lamp ----------
-  const bedX = -HW + 5.4, bedZ = -478;
+  const BED = 0.8, bedX = -HW + 4.9, bedZ = -477.5, standZ = bedZ - 5.6;
   {
-    const bed = new THREE.Group(); bed.position.set(bedX, y0, bedZ); decor.add(bed);
-    bed.add(box(8.2, 0.9, 11, wood, 0, 0.75, 0));
-    const matt = mesh(new THREE.CapsuleGeometry(0.55, 7.0, 4, 12), toonE(0xf4ead8, 0.1), 0, 1.6, 0); matt.rotation.z = Math.PI / 2; matt.scale.set(1, 1, 9.6); bed.add(matt);
+    const bed = new THREE.Group(); bed.position.set(bedX, y0, bedZ); bed.scale.setScalar(BED); decor.add(bed);
+    bed.add(model('bed_iron', { iron: 0x2e2e2c, metal: 0xc89a40, sheet: 0xf4ead8, pillow: 0xf8f0e0 }, 4.4, { self: 0.12, receiveShadow: true }));
     // the red quilt, soft at the edges and hanging over the sides in folds
     const quilt = new THREE.MeshLambertMaterial({ map: damask(0xd03a30, 0x8a1a18, 143), side: THREE.DoubleSide, emissive: 0x2a0806 });
-    const qGeo = new THREE.PlaneGeometry(10.4, 9.6, 40, 36);
+    const qGeo = new THREE.PlaneGeometry(10.4, 8.2, 40, 36);
     const qp = qGeo.attributes.position as THREE.BufferAttribute;
     for (let i = 0; i < qp.count; i++) {
       const x = qp.getX(i), y = qp.getY(i);
@@ -191,14 +193,7 @@ export function buildBedroom(ctx: SetContext): Bedroom {
       qp.setXYZ(i, Math.sign(x) * Math.min(Math.abs(x), 4.1 + Math.max(0, over - 1.6) * 0.2 + Math.min(over, 1.6) * 0.15), y, 2.2 - drop + fold);
     }
     qGeo.computeVertexNormals();
-    const q = new THREE.Mesh(qGeo, quilt); q.rotation.x = -Math.PI / 2; q.position.set(0, 0, 0.9); bed.add(q);
-    bed.add(mesh(new THREE.CapsuleGeometry(0.35, 7.4, 4, 10), toonE(0xf0e2c8, 0.12), 0, 2.3, -3.7).rotateZ(Math.PI / 2));
-    for (const s of [-1, 1]) { const pil = mesh(new THREE.SphereGeometry(1, 16, 10), toonE(0xf0e6d0, 0.15), s * 2, 2.5, -4.4); pil.scale.set(1.7, 0.5, 0.9); bed.add(pil); }
-    // iron bedstead with brass knobs
-    const ironM = charToon({ color: 0x2a2a28, rim: 0.4 });
-    bed.add(box(8.6, 0.16, 0.16, ironM, 0, 4.4, -5.5), box(8.6, 0.16, 0.16, ironM, 0, 2.2, -5.5));
-    for (let k = 0; k <= 8; k++) bed.add(cyl(0.07, 0.07, 4.4, ironM, -4.2 + k * 1.05, 2.2, -5.5, 6));
-    for (const s of [-1, 1]) bed.add(mesh(new THREE.SphereGeometry(0.22, 10, 8), gilt, s * 4.3, 4.6, -5.5));
+    const q = new THREE.Mesh(qGeo, quilt); q.rotation.x = -Math.PI / 2; q.position.set(0, 0.36, 1.2); bed.add(q);
     bed.rotation.y = Math.PI / 2;
   }
   const paintings = new THREE.Group(); paintings.position.set(-HW + 0.3, y0 + 7.4, bedZ); paintings.rotation.y = Math.PI / 2; live.add(paintings);
@@ -218,10 +213,8 @@ export function buildBedroom(ctx: SetContext): Bedroom {
   const pigShade = new THREE.Mesh<THREE.BufferGeometry, THREE.Material>(new THREE.CylinderGeometry(0.75, 1.15, 1.1, 20, 1, true), pigShadeOn);
   let pigHead: THREE.Group, pigArm: THREE.Group;
   {
-    const nt = new THREE.Group(); nt.position.set(-HW + 2.4, y0, bedZ - 8.5); decor.add(nt);
-    nt.add(box(3.2, 2.6, 2.8, wood, 0, 1.3, 0));
-    nt.add(box(3.4, 0.2, 3.0, wood, 0, 2.7, 0));
-    pig.position.set(-HW + 2.4, y0 + 2.8, bedZ - 8.5); pig.rotation.y = Math.PI / 2 + 0.4; live.add(pig);
+    decor.add(placeModel('nightstand', { wood: 0x6a3c24, panel: 0x7e4a2c, top: 0x52301e, metal: 0xc89a40 }, [{ x: -HW + 2.0, y: y0, z: standZ, scale: 4.92, rot: Math.PI / 2 }], { self: 0.12, receiveShadow: true }));
+    pig.position.set(-HW + 2.0, y0 + 2.8, standZ); pig.rotation.y = Math.PI / 2 + 0.4; live.add(pig);
     const pink = charToon({ color: 0xf0a8a8, rim: 0.6, shade: 0xb07890, emissive: new THREE.Color(0x3a1010) });
     const body = mesh(new THREE.SphereGeometry(1, 20, 14), pink, 0, 0.9, 0); body.scale.set(0.75, 0.9, 0.7); pig.add(body);
     for (const s of [-1, 1]) { const leg = mesh(new THREE.CapsuleGeometry(0.2, 0.3, 4, 8), pink, s * 0.4, 0.2, 0.25); leg.rotation.x = Math.PI / 2; pig.add(leg); }
@@ -260,27 +253,25 @@ export function buildBedroom(ctx: SetContext): Bedroom {
   }
   {
     const dr = new THREE.Group(); dr.position.set(HW - 1.8, y0, -490); dr.rotation.y = -Math.PI / 2; decor.add(dr);
-    dr.add(box(6, 3.4, 2.6, wood, 0, 1.7, 0));
-    for (let k = 0; k < 3; k++) dr.add(box(5.4, 0.9, 0.1, charToon({ color: 0x6a4028, rim: 0.3 }), 0, 0.7 + k * 1.05, 1.32));
-    dr.add(mesh(new THREE.CircleGeometry(1.8, 24), new THREE.MeshLambertMaterial({ color: 0xc8c0a8, emissive: 0x2a2a20 }), 0, 6.0, -0.9));
-    dr.add(mesh(new THREE.TorusGeometry(1.85, 0.15, 8, 24), gilt, 0, 6.0, -0.9));
-    // a vase of flowers and a framed photograph
-    dr.add(cyl(0.35, 0.25, 1.0, charToon({ color: 0x2f6a5a, rim: 0.5 }), -2, 3.9, 0, 10));
-    for (let k = 0; k < 7; k++) dr.add(mesh(new THREE.IcosahedronGeometry(0.22, 1), charToon({ color: [0xe8304a, 0xf6d040, 0xf4f0f0][k % 3], rim: 0.4 }), -2 + Math.cos(k) * 0.4, 4.7 + (k % 2) * 0.3, Math.sin(k) * 0.4));
-    dr.add(box(0.9, 1.2, 0.1, gilt, 1.6, 4.0, -0.2));
+    dr.add(model('dresser', { wood: 0x6a3c24, panel: 0x7e4a2c, top: 0x52301e, metal: 0xc89a40, glass: 0xd0c8b0 }, 4.2, { self: 0.14, receiveShadow: true }));
+    // a vase of flowers, a lamp and a framed photograph
+    const top = 0.836 * 4.2;
+    dr.add(placeModel('vase', { vase: 0x2f6a6a, stem: 0x4a7a34, bloom1: 0xe8304a, bloom2: 0xf6d040, bloom3: 0xf4f0f0, heart: 0xe8a830 }, [{ x: -2, y: top, z: 0.2, scale: 4, rot: 0.4 }], { self: 0.15 }));
+    dr.add(placeModel('table_lamp', { base: 0x2f6a5a, shade: glow(0xffd8a0, 1.05), lining: glow(0xffe8c0, 1.3), trim: 0xc89a40 }, [{ x: 2.2, y: top, z: 0.1, scale: 4.4, rot: 0 }], { self: 0.15, castShadow: false }));
+    dr.add(box(0.7, 0.95, 0.1, gilt, 0.75, top + 0.48, 0.5));
   }
   {
-    const wd = new THREE.Group(); wd.position.set(HW - 2.2, y0, -515); wd.rotation.y = -Math.PI / 2; decor.add(wd);
-    wd.add(box(7, 9.4, 3.4, wood, 0, 4.7, 0));
-    wd.add(box(0.08, 8.6, 0.1, charToon({ color: 0x2a1408, rim: 0.2 }), 0, 4.8, 1.72));
-    for (const s of [-1, 1]) wd.add(mesh(new THREE.SphereGeometry(0.12, 8, 6), gilt, s * 0.4, 4.8, 1.78));
+    decor.add(placeModel('wardrobe', { wood: 0x6a3c24, trim: 0x86502e, panel: 0x7a462a, metal: 0xc89a40 }, [{ x: HW - 1.75, y: y0, z: -515, scale: 4.35, rot: -Math.PI / 2 }], { self: 0.14, receiveShadow: true }));
+    // an armchair turned to the television, and radiators under the empty stretches of wall
+    decor.add(placeModel('armchair', { cloth: 0x3a6246, seat: 0x467452, trim: 0xc89a40, wood: 0x4a2a18 }, [{ x: HW - 3.4, y: y0, z: -475.5, scale: 4.2, rot: 0.25 }], { self: 0.12, receiveShadow: true }));
+    decor.add(placeModel('radiator', { iron: 0xe8dcc0, metal: 0xc89a40 }, [{ x: -HW + 0.75, y: y0, z: -503, scale: 4, rot: Math.PI / 2 }, { x: HW - 0.75, y: y0, z: -500.5, scale: 4, rot: -Math.PI / 2 }], { self: 0.1, receiveShadow: true }));
   }
   const lamp = enamelLamp(3.2, 3.4, 0x2a6a3a); lamp.position.set(0, y0 + H, -486); decor.add(lamp);
   // a rug under it all
   const rugM = mesh(new THREE.PlaneGeometry(12, 18), new THREE.MeshLambertMaterial({ map: rug() }), 0, y0 + 0.02, -484);
   rugM.rotation.x = -Math.PI / 2; rugM.receiveShadow = true; decor.add(rugM);
   // Nino's album open on the bed
-  const album = new THREE.Vector3(bedX + 1, y0 + 2.8, bedZ);
+  const album = new THREE.Vector3(bedX + 1, y0 + 2.62 * BED, bedZ);
   {
     const ab = new THREE.Group(); ab.position.copy(album); ab.rotation.y = 0.3; decor.add(ab);
     ab.add(box(3.2, 0.25, 2.2, charToon({ color: 0x8a1a1a, rim: 0.3 }), 0, 0, 0));
@@ -302,7 +293,7 @@ export function buildBedroom(ctx: SetContext): Bedroom {
 
   // ---------- light ----------
   const uIn = road.u(z0 + 4), uOut = road.u(SETS.bedroom.z1 - 6);
-  const pigLight = { from: uIn, to: uOut, pos: new THREE.Vector3(-HW + 2.8, y0 + 5.2, bedZ - 8), color: 0xffa890, intensity: 28, distance: 18 };
+  const pigLight = { from: uIn, to: uOut, pos: new THREE.Vector3(-HW + 2.6, y0 + 5.2, standZ + 0.5), color: 0xffa890, intensity: 28, distance: 18 };
   lights.add(pigLight);
   lights.add({ from: uIn, to: uOut, pos: new THREE.Vector3(0, y0 + H - 4.5, -486), color: 0xd8f0a0, intensity: 40, distance: 26 });
   lights.add({ from: uIn, to: uOut, pos: new THREE.Vector3(HW - 4, y0 + 5, -466), color: 0xc8d8ff, intensity: 10, distance: 12, flicker: 3 });

@@ -6,9 +6,10 @@ import { Rng, TAU, clamp, lerp } from '../../../engine/math';
 import { SETS, Y } from '../layout';
 import { optimize, type BuiltSet, type SetContext } from '../common';
 import { BAY, STOREY, facadeMaterial, zincMat } from '../buildings';
-import { parisLamps, toonE, bench } from '../props';
+import { parisLamps, toonE, benches } from '../props';
 import { css, PAL } from '../textures';
 import { BUTTE, CITY_Y, SQUARE, STEPS, butteHeight } from './rooftops';
+import { skinFigure } from '../../../engine/Skin';
 
 /*
  * Down the great steps below the Sacré-Cœur at blue hour. Amélie's blue chalk arrows point the way down,
@@ -134,15 +135,14 @@ export function makeCarousel(rng: Rng): Carousel {
   // horses on brass poles, in two rings, rising and falling as it turns
   const horses: { g: THREE.Group; phase: number; base: number }[] = [];
   const poleM = charToon({ color: 0xe8c878, rim: 0.7, emissive: new THREE.Color(0x3a2a10) });
-  const horseTex = [0, 1, 2, 3].map((i) => horseTexture(311 + i));
+  const horseMats = [0, 1, 2, 3].map((i) => new THREE.MeshLambertMaterial({ map: horseTexture(311 + i), alphaTest: 0.5, side: THREE.DoubleSide, emissive: 0x2a2010 }));
   for (const [ring, n, yBase, h] of [[R - 1.4, 14, 1.0, 4.6], [R - 3.6, 10, 1.0, 4.6], [R * 0.62 - 1.2, 9, 5.85, 3.0]] as const) {
     for (let i = 0; i < n; i++) {
       const a = (i / n) * TAU + ring;
       const pole = mesh(new THREE.CylinderGeometry(0.06, 0.06, h, 6), poleM, Math.cos(a) * ring, yBase + h / 2, Math.sin(a) * ring);
       spin.add(pole);
       const hg = new THREE.Group(); hg.position.set(Math.cos(a) * ring, yBase + 1.4, Math.sin(a) * ring); hg.rotation.y = -a; spin.add(hg);
-      const m = new THREE.MeshLambertMaterial({ map: horseTex[(i + Math.round(ring)) % horseTex.length], alphaTest: 0.5, side: THREE.DoubleSide, emissive: 0x2a2010 });
-      const card = mesh(new THREE.PlaneGeometry(2.3, 1.7), m, 0, 0, 0); card.rotation.y = Math.PI / 2; hg.add(card);
+      const card = mesh(new THREE.PlaneGeometry(2.3, 1.7), horseMats[(i + Math.round(ring)) % horseMats.length], 0, 0, 0); card.rotation.y = Math.PI / 2; hg.add(card);
       // a body inside the card so it has some thickness from the front
       const body = mesh(new THREE.CapsuleGeometry(0.28, 1.0, 4, 8), cream, 0, 0.05, 0); body.rotation.x = Math.PI / 2; hg.add(body);
       horses.push({ g: hg, phase: rng.range(0, TAU), base: yBase + 1.4 });
@@ -150,6 +150,7 @@ export function makeCarousel(rng: Rng): Carousel {
   }
   g.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.castShadow = true; });
   bulbs.castShadow = false;
+  skinFigure(g, [spin, ...horses.map((h) => h.g)], { reach: 1 });
   let lit = 0.35, speed = 0.22, boost = 0;
   const c: Carousel = {
     group: g,
@@ -234,7 +235,7 @@ export function buildButte(ctx: SetContext): Butte {
   {
     const sq = mesh(new THREE.CircleGeometry(SQUARE.r + 4, 48), new THREE.MeshLambertMaterial({ map: stepStone(309) }), SQUARE.x, SQUARE.y + 0.04, SQUARE.z);
     sq.rotation.x = -Math.PI / 2; (sq.material as THREE.MeshLambertMaterial).map!.repeat.set(8, 8); sq.receiveShadow = true; arch.add(sq);
-    for (const a of [0.6, 2.2, 3.6, 4.6]) { const b = bench(1.2); b.position.set(SQUARE.x + Math.cos(a) * (SQUARE.r - 4), SQUARE.y, SQUARE.z + Math.sin(a) * (SQUARE.r - 4)); b.rotation.y = -a - Math.PI / 2; decor.add(b); }
+    decor.add(benches([0.6, 2.2, 3.6, 4.6].map((a) => ({ x: SQUARE.x + Math.cos(a) * (SQUARE.r - 4), y: SQUARE.y, z: SQUARE.z + Math.sin(a) * (SQUARE.r - 4), scale: 1.2, rot: -a - Math.PI / 2 }))));
   }
   // trees in the gardens either side of the steps
   {

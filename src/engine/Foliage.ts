@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Rng } from './math';
 import type { Placement } from './Builders';
+import { DetailField, eyeUniform, type Part } from './Detail';
 
 /**
  * Painterly "fluffy" trees.
@@ -185,12 +186,35 @@ function foliageRamp() {
   return rampCache;
 }
 
+/*
+ * Distant trees get by with fewer leaf cards. `leafField` gives each card a rank, and with distance the cards shrink away
+ * one after another, the inner ones first, while the ones left grow to fill the gaps. By the time a copy is swapped for a
+ * version without the dropped cards (src/engine/Detail.ts) those are gone already, so the swap does not show.
+ */
+/** a tree keeps all its cards until it is this many times a card's size away */
+const CARD_REACH = 42;
+/** the least a tree keeps: this share of its cards, and at least this many, so that a thin fir still has its outline */
+const KEEP = 0.22, KEEP_CARDS = 60;
+/** the highest rank: a card needs a third more than its rank to be at full size, so all of them are up close */
+const TOP_RANK = 0.75;
+
 const CARD_VERTEX = /* glsl */ `
   #ifdef USE_INSTANCING
     float cardScale = length(instanceMatrix[0].xyz);
   #else
     float cardScale = length(modelMatrix[0].xyz);
   #endif
+  // cardLod: the card's rank, how far off cards start to go, and the share that always stays (none of it set: no thinning)
+  if (cardLod.y > 0.0 && leafEye.w > 0.0) {
+    #ifdef USE_INSTANCING
+      vec3 foot = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+    #else
+      vec3 foot = modelMatrix[3].xyz;
+    #endif
+    float away = distance(foot, leafEye.xyz) / (cardScale * leafEye.w * cardLod.y);
+    float keep = clamp(1.0 / max(away * away, 1e-4), cardLod.z, 1.0);
+    cardScale *= smoothstep(cardLod.x, cardLod.x * 1.333, keep) * pow(keep, -0.36);
+  }
   // expand the card in view space so it always faces whoever is looking (camera or light)
   mvPosition.xy += cardCorner * cardScale;
   gl_Position = projectionMatrix * mvPosition;
@@ -295,10 +319,11 @@ const SNOW_FRAGMENT = /* glsl */ `
 function patchCards(material: THREE.Material, key: string, snow = false, painted = false, tilt: THREE.Texture | null = null) {
   material.onBeforeCompile = (shader) => {
     const vary = painted ? '\nvarying vec2 vCardOff;' : '';
+    shader.uniforms.leafEye = eyeUniform;
     if (painted) shader.uniforms.foliageTime = foliageTime;
     if (tilt) shader.uniforms.leafTilt = { value: tilt };
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>\nattribute vec2 cardCorner;${vary}${painted ? '\nuniform float foliageTime;' : ''}${snow ? '\nattribute float cardSnow; varying float vSnow;' : ''}`)
+      .replace('#include <common>', `#include <common>\nattribute vec2 cardCorner; attribute vec3 cardLod; uniform vec4 leafEye;${vary}${painted ? '\nuniform float foliageTime;' : ''}${snow ? '\nattribute float cardSnow; varying float vSnow;' : ''}`)
       .replace('#include <project_vertex>', `#include <project_vertex>\n${CARD_VERTEX}${painted ? CARD_VERTEX_PAINTED : ''}${snow ? '\nvSnow = cardSnow;' : ''}`);
     if (snow || painted) {
       shader.fragmentShader = shader.fragmentShader
@@ -325,9 +350,9 @@ export function foliageMaterial(snow = false, fine = false) {
   const leaves = fine ? fineLeafTextures() : null;
   const tex = leaves ? leaves.map : leafClusterTexture();
   const mat = new THREE.MeshToonMaterial({ map: tex, alphaTest: 0.5, alphaToCoverage: true, vertexColors: true, gradientMap: foliageRamp(), side: THREE.DoubleSide });
-  patchCards(mat, `foliage-cards-${snow ? 'snow-' : ''}${fine ? 'fine-v1' : 'v2'}`, snow, true, leaves?.normal ?? null);
+  patchCards(mat, `foliage-cards-${snow ? 'snow-' : ''}${fine ? 'fine-v3' : 'v3'}`, snow, true, leaves?.normal ?? null);
   const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: tex, alphaTest: 0.5 });
-  patchCards(depth, 'foliage-cards-depth-v1');
+  patchCards(depth, 'foliage-cards-depth-v3');
   return { material: mat, depth };
 }
 
@@ -358,7 +383,8 @@ export function canopyGeometry(blobs: Blob[], rng: Rng, opts: { density?: number
   const center = opts.center ?? blobs.reduce((a, b) => a.add(b.c), new THREE.Vector3()).multiplyScalar(1 / blobs.length);
   const pos: number[] = [], nrm: number[] = [], col: number[] = [], uv: number[] = [], corner: number[] = [], idx: number[] = [], snow: number[] = [];
   const d = new THREE.Vector3(), p = new THREE.Vector3(), n = new THREE.Vector3(), n2 = new THREE.Vector3();
-  let v = 0;
+  let v = 0, sizes = 0;
+  const ranks: number[] = [];
   const lc = new THREE.Vector3(), ln = new THREE.Vector3();
   for (const b of blobs) {
     const rAvg = (b.r.x + b.r.y + b.r.z) / 3;
@@ -398,6 +424,9 @@ export function canopyGeometry(blobs: Blob[], rng: Rng, opts: { density?: number
       }
       const under = THREE.MathUtils.smoothstep(-d.y, 0.1, 0.9);
       const shade = (0.74 + 0.26 * depth) * (1 - 0.22 * crease) * (1 - 0.14 * under) * rng.range(0.94, 1.05);
+      // the order in which cards go with distance: the ones inside the crown first
+      const spread = (ranks.length * 0.618034) % 1;
+      ranks.push(0.002 + (TOP_RANK - 0.002) * (depth >= 0.72 ? spread * 0.72 : 0.72 + spread * 0.28)); sizes += size;
       const rot = rng.range(0, Math.PI * 2), cs = Math.cos(rot), sn = Math.sin(rot);
       // snow settles on the outer cards that face the sky
       const sw = opts.snow ? THREE.MathUtils.smoothstep(n.y, 0.2, 0.7) * THREE.MathUtils.smoothstep(depth, 0.55, 0.85) * opts.snow * rng.range(0.75, 1) : 0;
@@ -421,9 +450,48 @@ export function canopyGeometry(blobs: Blob[], rng: Rng, opts: { density?: number
   g.setAttribute('cardCorner', new THREE.Float32BufferAttribute(corner, 2));
   if (opts.snow) g.setAttribute('cardSnow', new THREE.Float32BufferAttribute(snow, 1));
   g.setIndex(idx);
+  g.userData.cards = { ranks, size: sizes / ranks.length };
   // cards extend past their centres; pad the bounds so culling does not clip them
   g.computeBoundingSphere();
   g.boundingSphere!.radius += 2;
+  return g;
+}
+
+interface LeafVersions { full: THREE.BufferGeometry; fewer: THREE.BufferGeometry; range: number }
+const versionsOf = new WeakMap<THREE.BufferGeometry, LeafVersions>();
+/** A canopy whose cards know their rank, and the version with only the first of them. */
+function leafVersions(canopy: THREE.BufferGeometry): LeafVersions {
+  const known = versionsOf.get(canopy);
+  if (known) return known;
+  const { ranks, size } = canopy.userData.cards as { ranks: number[]; size: number };
+  const reach = CARD_REACH * size, least = Math.min(1, Math.max(KEEP, (KEEP_CARDS / ranks.length) * TOP_RANK));
+  canopy.setAttribute('cardLod', new THREE.Float32BufferAttribute(ranks.flatMap((r) => [0, 1, 2, 3].flatMap(() => [r, reach, least])), 3));
+  canopy.computeBoundingBox();
+  // distances are taken from the foot of the tree in the shader, and from its middle for the swap
+  const slack = canopy.boundingBox!.getCenter(new THREE.Vector3()).length();
+  const mine = ranks.flatMap((r, i) => (r < least ? [i] : []));
+  const fewer = new THREE.BufferGeometry();
+  for (const [name, a] of Object.entries(canopy.attributes)) {
+    const w = a.itemSize * 4, from = a.array, to = new Float32Array(mine.length * w);
+    mine.forEach((card, j) => { for (let k = 0; k < w; k++) to[j * w + k] = from[card * w + k]; });
+    fewer.setAttribute(name, new THREE.BufferAttribute(to, a.itemSize));
+  }
+  fewer.setIndex(mine.flatMap((_, j) => [0, 1, 2, 0, 2, 3].map((k) => j * 4 + k)));
+  fewer.boundingSphere = canopy.boundingSphere!.clone();
+  const out = { full: canopy, fewer, range: reach / Math.sqrt(least) + slack };
+  versionsOf.set(canopy, out);
+  return out;
+}
+
+/** Copies of a canopy, and of the wood under it, with fewer cards the further away a copy is. */
+export function leafField(
+  canopy: THREE.BufferGeometry, leaves: { material: THREE.Material; depth: THREE.Material }, copies: THREE.Matrix4[], colors: THREE.Color[],
+  o: { wood?: Part; castShadow?: boolean; receiveShadow?: boolean } = {},
+) {
+  const { full, fewer, range } = leafVersions(canopy);
+  const g = new THREE.Group(), shadows = { castShadow: !!o.castShadow, receiveShadow: !!o.receiveShadow };
+  g.add(new DetailField([[{ geometry: full, ...leaves }], [{ geometry: fewer, ...leaves }]], copies, { ranges: [range], ...shadows }, colors));
+  if (o.wood) g.add(new DetailField([[o.wood]], copies, { ranges: [], ...shadows }));
   return g;
 }
 
@@ -503,9 +571,8 @@ export function fluffyForest(style: FluffyStyle, placements: Placement[], rng: R
   const { material, depth } = foliageMaterial(!!style.snow, style.fine);
   const barkMat = new THREE.MeshToonMaterial({ color: style.trunk, gradientMap: foliageRamp() });
   const variants = opts.variants ?? 3;
-  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), s = new THREE.Vector3();
-  const c = new THREE.Color(), up = new THREE.Vector3(0, 1, 0);
-  // split into 150-unit stretches along z so stretches out of view are culled (the ride runs along z)
+  const q = new THREE.Quaternion(), p = new THREE.Vector3(), s = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+  // split into stretches along z, so stretches out of view are culled (the ride runs along z)
   const CHUNK = 150;
   const layouts: Array<{ canopy: THREE.BufferGeometry; wood: THREE.BufferGeometry | null }> = [];
   for (let vi = 0; vi < variants; vi++) {
@@ -521,31 +588,14 @@ export function fluffyForest(style: FluffyStyle, placements: Placement[], rng: R
       const mine = list.filter((e) => e.i % variants === vi);
       if (!mine.length) continue;
       const { canopy, wood } = layouts[vi];
-      const leaves = new THREE.InstancedMesh(canopy, material, mine.length);
-      leaves.customDepthMaterial = depth;
-      const trunk = wood ? new THREE.InstancedMesh(wood, barkMat, mine.length) : null;
-      mine.forEach(({ pl, i: gi }, i) => {
-        q.setFromAxisAngle(up, pl.rot);
-        p.set(pl.x, pl.y, pl.z); s.setScalar(pl.scale);
-        m.compose(p, q, s);
-        leaves.setMatrixAt(i, m);
-        trunk?.setMatrixAt(i, m);
-        c.set(style.leaves[gi % style.leaves.length]);
+      const copies: THREE.Matrix4[] = [], colors: THREE.Color[] = [];
+      for (const { pl, i: gi } of mine) {
+        copies.push(new THREE.Matrix4().compose(p.set(pl.x, pl.y, pl.z), q.setFromAxisAngle(up, pl.rot), s.setScalar(pl.scale)));
+        const c = new THREE.Color(style.leaves[gi % style.leaves.length]);
         if (pl.tint) c.multiply(pl.tint);
-        c.offsetHSL(rng.range(-0.015, 0.015), rng.range(-0.04, 0.04), rng.range(-0.04, 0.04));
-        leaves.setColorAt(i, c);
-      });
-      leaves.instanceMatrix.needsUpdate = true;
-      leaves.instanceColor!.needsUpdate = true;
-      leaves.computeBoundingSphere();
-      leaves.castShadow = !!opts.castShadow; leaves.receiveShadow = true;
-      group.add(leaves);
-      if (trunk) {
-        trunk.instanceMatrix.needsUpdate = true;
-        trunk.computeBoundingSphere();
-        trunk.castShadow = !!opts.castShadow; trunk.receiveShadow = true;
-        group.add(trunk);
+        colors.push(c.offsetHSL(rng.range(-0.015, 0.015), rng.range(-0.04, 0.04), rng.range(-0.04, 0.04)));
       }
+      group.add(leafField(canopy, { material, depth }, copies, colors, { wood: wood ? { geometry: wood, material: barkMat } : undefined, castShadow: opts.castShadow, receiveShadow: true }));
     }
   }
   return group;

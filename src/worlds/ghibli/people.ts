@@ -6,6 +6,7 @@ import { clamp, lerp, Rng, smoothstep } from '../../engine/math';
 import { faceTexture, hairTexture, fabric, sphereFur, type FaceOpts } from './characterTextures';
 import { makeUmbrella } from './totoro';
 import { blinkAmount, type Character } from './character';
+import { skinPeople } from '../../engine/Skin';
 
 /**
  * The children of the Ghibli world (Satsuki and Mei, Chihiro, and Kiki in kiki.ts), built on one jointed figure:
@@ -291,6 +292,8 @@ export function makeSatsukiMei(): Sisters {
   // off to one side, so her sleeping face rests on Satsuki's shoulder where it can be seen
   mei.group.position.set(0.17, -0.46, -0.4);
   mei.group.rotation.y = -0.25;
+
+  skinPeople(g, [sats, mei], [umb.group]);
 
   // Mei is heavy: every few seconds Satsuki bobs down at the knees and heaves her back up her back. Mei's
   // body follows on a soft spring, a moment late, and her head nods with it.

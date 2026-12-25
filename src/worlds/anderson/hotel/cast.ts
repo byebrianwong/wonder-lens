@@ -6,7 +6,8 @@ import { clamp, damp, lerp, Rng } from '../../../engine/math';
 import { HEAD_R, hold, makeAdult, pillboxCap, peakedCap, poseArm, relax, sit, wear, type Adult } from '../people';
 import { mendlsBox } from '../kit';
 import { whitmanLuggage } from '../textures';
-import { bake, dressTorso, instancedInk, keepApart, uniformTexture } from './figures';
+import { bake, dressTorso, instancedInk, uniformTexture } from './figures';
+import { keepApart, skinFigure } from '../../../engine/Skin';
 import { GBH } from './textures';
 
 /*
@@ -77,7 +78,7 @@ export function makeGustave() {
   const caught = keepApart(mendlsBox(1.5));
   caught.visible = false;
   hold(a, 0, caught, 0, -0.08, 0.1);
-  bake(a.group, [a.spine, a.neck, a.head, a.shoulder[0], a.shoulder[1], a.elbow[0], a.elbow[1]]);
+  skinFigure(a.group, [a.spine, a.neck, a.head, a.shoulder[0], a.shoulder[1], a.elbow[0], a.elbow[1]]);
   const bowB = new Beat(2.8), catchB = new Beat(3.6);
   const sway = new Spring(0, 1.8, 0.5);
   const c: Person & { catchBox(): void; adult: Adult; busy(): boolean } = {
@@ -128,7 +129,7 @@ export function makeZero() {
   dressTorso(a, uniformTexture({ color: PURPLE, buttons: GOLD, braid: GOLD, seed: 8 }));
   wear(a, pillboxCap(HEAD_R.adult, PURPLE, GOLD, 'LOBBY BOY'));
   pencilMoustache(a);
-  bake(a.group, [a.pelvis, a.spine, a.neck, a.head, a.shoulder[0], a.shoulder[1], a.elbow[0], a.elbow[1]]);
+  skinFigure(a.group, [a.pelvis, a.spine, a.neck, a.head, a.shoulder[0], a.shoulder[1], a.elbow[0], a.elbow[1]]);
   const salute = new Beat(3.0), bowB = new Beat(2.4);
   const hop = new Spring(0, 3, 0.35);
   const c: Person & { salute(): void; adult: Adult } = {
@@ -246,7 +247,7 @@ export function makeLiftOperator() {
   const a = makeAdult({ skin: 0xe8c0a0, hair: 0x8a8a90, style: 'bald', top: PURPLE, coat: PURPLE, coatSkirt: false, bottom: { kind: 'trousers', color: PURPLE_DARK }, shoes: 0x161214, moustache: 0x9a9aa2, face: { mouth: 'small' }, seed: 104, glow: 0x201010 });
   dressTorso(a, uniformTexture({ color: PURPLE, buttons: GOLD, braid: GOLD, seed: 10 }), 0x201010);
   wear(a, peakedCap(HEAD_R.adult, PURPLE, GOLD, GOLD));
-  bake(a.group, [a.spine, a.neck, a.head, a.shoulder[1], a.elbow[1]]);
+  skinFigure(a.group, [a.spine, a.neck, a.head, a.shoulder[1], a.elbow[1]]);
   const nodB = new Beat(2.6);
   const c: Person & { nod(): void } = {
     group: a.group, lookTarget: null,
@@ -292,7 +293,7 @@ export function makeMadameD() {
   pearls.rotation.x = Math.PI / 2 - 0.5; pearls.position.set(0, -0.07, 0.04); a.neck.add(pearls);
   const h = keepApart(hanky());
   hold(a, 0, h, 0, -0.08, 0.05);
-  bake(a.group, [a.spine, a.neck, a.head, a.shoulder[0], a.elbow[0]]);
+  skinFigure(a.group, [a.spine, a.neck, a.head, a.shoulder[0], a.elbow[0]]);
   const waveB = new Beat(3.2);
   const c: Person & { wave(): void } = {
     group: a.group, lookTarget: null,
@@ -332,7 +333,7 @@ export function makeConductor() {
   hold(a, 0, keepApart(flagG), 0, -0.06, 0.06);
   const whistle = keepApart(cyl(0.018, 0.022, 0.07, charToon({ color: 0xd8b25a, rim: 0.5 }), 0, 0, 0, 8));
   hold(a, 1, whistle, 0, -0.05, 0.05);
-  bake(a.group, [a.spine, a.neck, a.head, a.shoulder[0], a.elbow[0], a.shoulder[1], a.elbow[1]]);
+  skinFigure(a.group, [a.spine, a.neck, a.head, a.shoulder[0], a.elbow[0], a.shoulder[1], a.elbow[1]]);
   const flagB = new Beat(3.4);
   let cue = 1.2;
   const c: Person & { flag(): void } = {
@@ -368,7 +369,7 @@ export function makePorter() {
   wear(a, pillboxCap(HEAD_R.adult, 0x7a2236, GOLD, 'PORTER'));
   poseArm(a, 0, -0.9, 0.05, -0.6); poseArm(a, 1, -0.9, -0.05, -0.6);
   a.spine.rotation.x = 0.12;
-  bake(a.group, [a.neck, a.head]);
+  skinFigure(a.group, [a.neck, a.head]);
   g.add(a.group);
   // the trolley: an iron frame on two big wheels, the cases stacked on it
   const t = new THREE.Group();
@@ -422,7 +423,7 @@ export function makeTraveller(kind: 'lady' | 'gent' | 'reader' | 'sitter') {
     sit(a);
     poseArm(a, 0, -0.5, -0.1, -1.0); poseArm(a, 1, -0.5, -0.1, -1.0);
   }
-  bake(a.group, [a.neck, a.head]);
+  skinFigure(a.group, [a.neck, a.head]);
   return { group: a.group, lookTarget: null as THREE.Vector3 | null, update(dt: number, t: number) { a.tick(dt, t, this.lookTarget, 0.6); } };
 }
 

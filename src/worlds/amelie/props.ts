@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { box, cyl, glow, instanced, mesh, toon, type Placement } from '../../engine/Builders';
 import { charToon, repeatUV } from '../../engine/Paint';
+import { placeModel } from '../../engine/Models';
 import { Rng, TAU, lerp } from '../../engine/math';
 import { css, crateWood, fruitSkin, PAL, chalkSign } from './textures';
 import { Painter } from '../../engine/Paint';
@@ -15,58 +16,30 @@ export function lampMaterials() {
   return lampCache.mats;
 }
 
-/**
- * Paris street lamps: a fluted cast-iron post on a round foot with a hexagonal lantern and a domed cap.
- * Instanced, so a street of them costs four draw calls.
- */
-export function parisLamps(placements: Placement[], height = 4.6) {
-  const g = new THREE.Group();
-  if (!placements.length) return g;
-  const { iron, glass } = lampMaterials();
-  const H = height;
-  const prof = [[0.3, 0], [0.3, 0.25], [0.2, 0.4], [0.17, 0.9], [0.12, 1.1], [0.1, H * 0.55], [0.08, H - 0.9], [0.13, H - 0.75], [0.09, H - 0.6], [0.001, H - 0.58]].map(([r, y]) => new THREE.Vector2(r, y));
-  const post = new THREE.LatheGeometry(prof, 10);
-  const arm = new THREE.TorusGeometry(0.22, 0.03, 5, 10, Math.PI); arm.translate(0, H - 0.75, 0);
-  const lantern = new THREE.CylinderGeometry(0.3, 0.2, 0.62, 6); lantern.translate(0, H - 0.18, 0);
-  const frame = new THREE.CylinderGeometry(0.33, 0.33, 0.06, 6); frame.translate(0, H + 0.14, 0);
-  const cap = new THREE.SphereGeometry(0.36, 8, 5, 0, TAU, 0, Math.PI / 2); cap.scale(1, 0.75, 1); cap.translate(0, H + 0.15, 0);
-  const fin = new THREE.ConeGeometry(0.06, 0.3, 6); fin.translate(0, H + 0.55, 0);
-  const base = new THREE.CylinderGeometry(0.2, 0.22, 0.08, 6); base.translate(0, H - 0.5, 0);
-  g.add(instanced(post, iron, placements), instanced(arm, iron, placements), instanced(frame, iron, placements), instanced(cap, iron, placements), instanced(fin, iron, placements), instanced(base, iron, placements));
-  const glassMesh = instanced(lantern, glass, placements);
-  g.add(glassMesh);
-  g.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.castShadow = true; });
-  glassMesh.castShadow = false;
-  return g;
-}
+/** Street lamps: a fluted cast-iron post with a four-sided lantern. The glass is shared, so they can flicker together. */
+export const parisLamps = (at: Placement[], height = 4.6) =>
+  placeModel('lamp_post', { iron: 0x24382e, glass: lampMaterials().glass }, at.map((p) => ({ ...p, scale: (p.scale * height) / 4.6 })), { rim: 0.4 });
 
 /** Brown cast-iron bollards (potelets) along the kerb. */
-export function bollards(placements: Placement[]) {
-  const prof = [[0.09, 0], [0.09, 0.1], [0.07, 0.15], [0.065, 0.75], [0.08, 0.8], [0.06, 0.86], [0.04, 0.94], [0.001, 0.95]].map(([r, y]) => new THREE.Vector2(r, y));
-  const m = instanced(new THREE.LatheGeometry(prof, 8), charToon({ color: 0x4a3226, rim: 0.3 }), placements);
-  m.castShadow = true;
-  return m;
-}
+export const bollards = (at: Placement[]) => placeModel('bollard', { iron: 0x4a3226 }, at, { rim: 0.3, self: 0.05 });
 
-/** A bistro table with a round marble top on a cast-iron foot. Origin at the floor. */
-export function bistroTable(s = 1) {
-  const g = new THREE.Group();
-  const marble = toonE(0xeee6d6, 0.12), iron = toonE(0x2a2622, 0.05);
-  g.add(cyl(0.36 * s, 0.36 * s, 0.04 * s, marble, 0, 0.74 * s, 0, 16));
-  g.add(cyl(0.03 * s, 0.04 * s, 0.7 * s, iron, 0, 0.37 * s, 0, 6));
-  g.add(cyl(0.22 * s, 0.26 * s, 0.04 * s, iron, 0, 0.02 * s, 0, 10));
-  return g;
-}
+/** Park benches: wooden slats on curled iron ends, facing +z. */
+export const benches = (at: Placement[]) => placeModel('bench_park', { wood: 0x8a6440, iron: 0x24382e }, at, { self: 0.12, receiveShadow: true });
 
-/** A woven bistro chair (red and cream rattan), facing +z. Origin at the floor. */
-export function bistroChair(s = 1, seat?: THREE.Material) {
+/** Clipped bay trees in square tubs, for either side of a door. */
+export const tubTrees = (at: Placement[]) => placeModel('tub_tree', { wood: 0x3a6a4a, trim: 0x2e5a3c, earth: 0x3a2418, stem: 0x6a4a30, leaf: 0x4a8038 }, at, { self: 0.08, receiveShadow: true });
+
+/** Bistro tables with round marble tops on cast-iron feet, 0.74 high. */
+export const bistroTables = (at: Placement[]) => placeModel('table_bistro', { top: 0xeee6d6, band: 0xc89a48, iron: 0x2a2622 }, at, { self: 0.1, receiveShadow: true });
+
+/** Bentwood bistro chairs with woven seats, facing +z. */
+export const bistroChairs = (at: Placement[]) => placeModel('chair_bistro', { frame: 0x8a5a30, seat: 0xb8382c, trim: 0xe8d8b0 }, at, { self: 0.12 });
+
+/** Tables on a pavement, each with a chair on either side along z. */
+export function terrace(spots: THREE.Vector3[], gap = 0.68) {
   const g = new THREE.Group();
-  const cane = toonE(0x8a5a30, 0.1);
-  const weave = seat ?? toonE(0xb8382c, 0.15);
-  g.add(box(0.42 * s, 0.05 * s, 0.42 * s, weave, 0, 0.45 * s, 0));
-  const back = box(0.42 * s, 0.32 * s, 0.04 * s, weave, 0, 0.72 * s, -0.2 * s); back.rotation.x = -0.12; g.add(back);
-  for (const x of [-0.19, 0.19]) for (const z of [-0.19, 0.19]) g.add(cyl(0.016 * s, 0.016 * s, 0.45 * s, cane, x * s, 0.22 * s, z * s, 5));
-  for (const x of [-0.19, 0.19]) g.add(cyl(0.016 * s, 0.016 * s, 0.5 * s, cane, x * s, 0.7 * s, -0.21 * s, 5));
+  g.add(bistroTables(spots.map((p, i) => ({ x: p.x, y: p.y, z: p.z, scale: 1, rot: i }))));
+  g.add(bistroChairs(spots.flatMap((p) => [-1, 1].map((s) => ({ x: p.x, y: p.y, z: p.z + s * gap, scale: 1, rot: s > 0 ? Math.PI : 0 })))));
   return g;
 }
 
@@ -188,21 +161,6 @@ export function morrisColumn(seed = 51) {
   g.add(cyl(0.82, 0.78, 0.25, green, 0, 3.6, 0, 20));
   const dome = mesh(new THREE.SphereGeometry(0.95, 20, 8, 0, TAU, 0, Math.PI / 2), green, 0, 3.7, 0); dome.scale.y = 0.6; g.add(dome);
   g.add(cyl(0.2, 0.25, 0.4, green, 0, 4.4, 0, 10));
-  g.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.castShadow = true; });
-  return g;
-}
-
-/** A Paris bench: two wooden slats on curly iron ends. Faces +z. */
-export function bench(s = 1) {
-  const g = new THREE.Group();
-  const iron = toonE(0x24302a, 0.08), wood = toonE(0x7a5a38, 0.12);
-  for (let i = 0; i < 3; i++) g.add(box(1.9 * s, 0.05 * s, 0.12 * s, wood, 0, 0.45 * s, (-0.12 + i * 0.14) * s));
-  for (let i = 0; i < 2; i++) { const b = box(1.9 * s, 0.12 * s, 0.04 * s, wood, 0, (0.66 + i * 0.16) * s, -0.24 * s); b.rotation.x = -0.15; g.add(b); }
-  for (const x of [-0.85, 0.85]) {
-    g.add(box(0.06 * s, 0.45 * s, 0.4 * s, iron, x * s, 0.22 * s, 0));
-    const t = mesh(new THREE.TorusGeometry(0.12 * s, 0.025 * s, 5, 10, Math.PI * 1.4), iron, x * s, 0.55 * s, 0.14 * s); t.rotation.y = Math.PI / 2; g.add(t);
-    g.add(box(0.05 * s, 0.5 * s, 0.05 * s, iron, x * s, 0.72 * s, -0.24 * s));
-  }
   g.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.castShadow = true; });
   return g;
 }

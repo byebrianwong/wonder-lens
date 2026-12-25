@@ -3,6 +3,7 @@ import { mesh } from '../../engine/Builders';
 import { charToon, Painter } from '../../engine/Paint';
 import { TAU } from '../../engine/math';
 import { css, PAL } from './textures';
+import { skinFigure } from '../../engine/Skin';
 
 /**
  * Nino's red scooter, seen mostly from the rider's seat: a red handlebar cowl with a cream speedometer,
@@ -150,5 +151,7 @@ export function buildMoped(opts: { light?: boolean } = {}) {
   // the headlamp light sits well ahead so it lights the road, not the basket
   if (opts.light !== false) { light = new THREE.PointLight(0xffd9a0, 0, 24, 1.5); light.position.set(0, 0.9, 3.0); g.add(light); }
   g.traverse((c) => { if ((c as THREE.Mesh).isMesh) c.castShadow = true; });
+  // it is on screen for the whole ride: a draw per material, not one per part
+  skinFigure(g, [bars, bars.userData.needle as THREE.Group, frontWheel, rearWheel]);
   return { group: g, bars, frontWheel, rearWheel, lampMat: bars.userData.lampMat as THREE.MeshBasicMaterial, needle: bars.userData.needle as THREE.Group, light };
 }

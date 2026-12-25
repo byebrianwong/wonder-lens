@@ -3,6 +3,7 @@ import type { AmbienceProfile, AudioEngine, EnvLevels } from '../engine/Audio';
 import type { Sky } from '../engine/Sky';
 import type { Subject } from './Subject';
 import type { Chain } from './Chains';
+import type { Kit } from '../engine/Models';
 
 export interface RideState {
   /** progress 0..1 along the path */
@@ -88,6 +89,8 @@ export interface BuiltWorld {
   waterLevel: number;
   /** Optional: how much of the mist, cloud and contact shading to show (1 = all), for a world that washes the screen out. */
   readonly airFade?: number;
+  /** Optional: contact shading fades out nearer to the eye than this many metres (the rider's own vehicle). */
+  readonly aoNear?: number;
   /** Optional: where the volumetric cloud layer lies, for lighting keys that set `cloudLayer`. */
   cloudLayer?: import('../engine/Atmosphere').CloudLayer;
   makeProjectile(): THREE.Object3D;
@@ -174,6 +177,8 @@ export interface WorldDef {
    * across the picture, as a CSS object-position: a narrow window crops the picture around it.
    */
   cover?: { src: string; focus: string };
+  /** Blender model kits the world uses (src/engine/Models.ts); load them before calling `build` */
+  models?: readonly Kit[];
   build(ctx: WorldContext): BuiltWorld;
 }
 

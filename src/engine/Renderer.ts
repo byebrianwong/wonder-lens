@@ -5,6 +5,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ATMOSPHERE_COMPOSITE, Atmosphere } from './Atmosphere';
+import { viewFrom } from './Detail';
 
 /** Vignette + grain + colour grade, applied after bloom while still in linear HDR. */
 const GradeShader = {
@@ -327,6 +328,7 @@ export class Renderer {
   render(time: number) {
     this.grade.uniforms.time.value = time;
     this.fx.uniforms.time.value = time;
+    viewFrom(this.renderPass.camera);
     this.composer.render();
   }
 

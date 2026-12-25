@@ -5,6 +5,7 @@ import { clamp, lerp, smoothstep } from '../../engine/math';
 import { fabric, woodGrain, strawTexture, bowCloth } from './characterTextures';
 import { makeKid, type Kid } from './people';
 import type { Character } from './character';
+import { keepApart, skinPerson } from '../../engine/Skin';
 
 /**
  * Kiki on her mother's broom, with Jiji riding behind her.
@@ -304,6 +305,9 @@ export function makeKiki(): Kiki {
   outline(knot, 0x3a1014, 1.3, 0.012);
   bow.position.set(0, 0.3, -0.08); bow.rotation.x = -0.3;
   kid.head.add(bow);
+  // the skirt's cloth is reshaped every frame, so it stays a mesh of its own
+  keepApart(skirt.mesh);
+  skinPerson(kid, [bow, ...loops]);
 
   const jiji = makeJiji();
   jiji.group.position.set(0, 0.04, -0.85);

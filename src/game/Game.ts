@@ -18,6 +18,8 @@ import { pauseElement, type RequestStatus } from './Screens';
 import { bookProgress, catalogOf, clearBook, loadBook, recordPhoto, recordRequest, saveCatalog, type BookChange } from './PhotoBook';
 import { currentRequests, dropRequests, requestMet, requestText } from './Requests';
 import { BookView } from './BookView';
+import { loadModels } from '../engine/Models';
+import { setDetail } from '../engine/Detail';
 
 export interface GameOptions {
   renderer: Renderer;
@@ -103,8 +105,10 @@ export class Game {
   async start() {
     const { renderer, def, audio } = this.o;
     this.rig = new CameraRig(def.fov, renderer.aspect);
+    await loadModels(def.models ?? []);
     const t0 = performance.now();
     renderer.fx.air.low = this.o.lowDetail;
+    setDetail(this.o.lowDetail ? 0.6 : 1);
     this.world = def.build({ audio, camera: this.rig.camera, lowDetail: this.o.lowDetail });
     if (this.world.lookBackLean) Object.assign(this.rig.lean, this.world.lookBackLean);
     console.info(`[wonder lens] ${def.id} built in ${(performance.now() - t0).toFixed(0)} ms`);

@@ -12,6 +12,7 @@ import {
 } from './textures';
 import { sweep } from './funicular';
 import { shade, tbox, type HotelMats } from './mats';
+import { placeModel } from '../../../engine/Models';
 
 /*
  * The lobby of the Grand Budapest in 1932, built as a dollhouse set: a nave with a red carpet and the brass
@@ -201,14 +202,6 @@ function makeBorne(velvet: THREE.Material, gold: THREE.Material) {
   g.add(cyl(2.0, 2.0, 0.5, velvet, 0, 0.3, 0, 24), cyl(2.05, 2.05, 0.08, gold, 0, 0.06, 0, 24));
   const seat = mesh(new THREE.SphereGeometry(2.0, 24, 6, 0, TAU, 0, Math.PI / 2), velvet, 0, 0.55, 0); seat.scale.y = 0.14; g.add(seat);
   g.add(cyl(0.9, 1.2, 1.3, velvet, 0, 1.0, 0, 18));
-  return g;
-}
-
-function makeSofa(velvet: THREE.Material, wood: THREE.Material) {
-  const g = new THREE.Group();
-  g.add(box(3.2, 0.45, 1.1, velvet, 0, 0.55, 0), box(3.2, 1.0, 0.3, velvet, 0, 1.15, -0.45));
-  for (const s of [-1, 1]) g.add(box(0.3, 0.75, 1.1, velvet, s * 1.6, 0.85, 0));
-  for (const x of [-1.5, 1.5]) for (const z of [-0.45, 0.45]) g.add(cyl(0.06, 0.04, 0.35, wood, x, 0.17, z, 6));
   return g;
 }
 
@@ -543,7 +536,10 @@ export function buildLobby(road: Road, m: HotelMats): Lobby {
     for (const [x, z] of [[8.8, -166], [9.2, -253.5], [16.5, -166.5], [20, -252]]) { const p = makePalm(palmMats, rng, 1.05); p.position.set(s * x, F, z); add(p); }
     const borne = makeBorne(velvet, m.gold); borne.position.set(s * 16.5, F, -181); add(borne);
     const bp = makePalm(palmMats, rng, 0.8); bp.position.set(s * 16.5, F + 1.65, -181); add(bp);
-    for (const z of [-227, -239]) { const so = makeSofa(velvet, darkWood); so.position.set(s * 20.6, F, z); so.rotation.y = s > 0 ? -Math.PI / 2 : Math.PI / 2; add(so); }
+    // a sofa between two armchairs, facing the middle of the hall
+    const face = (-s * Math.PI) / 2, seat = { cloth: 0xa82438, seat: 0xbc3046, trim: GBH.gold, wood: 0x4a2a22 };
+    add(placeModel('sofa', seat, [-227, -239].map((z) => ({ x: s * 20.6, y: F, z, scale: 1.6, rot: face })), { receiveShadow: true }));
+    add(placeModel('armchair', seat, [-230.2, -235.8].map((z) => ({ x: s * 20.2, y: F, z, scale: 1.6, rot: face })), { receiveShadow: true }));
     // palms and a sofa on the galleries too
     for (const z of [-178, -232]) { const p = makePalm(palmMats, rng, 0.85); p.position.set(s * 19.5, L.g1, z); add(p); }
   }

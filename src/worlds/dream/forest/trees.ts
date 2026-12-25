@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { canopyGeometry, foliageMaterial, type Blob } from '../../../engine/Foliage';
+import { canopyGeometry, leafField, foliageMaterial, type Blob } from '../../../engine/Foliage';
 import { Rng, TAU, clamp, lerp, noise2, smoothstep } from '../../../engine/math';
 import { cedarBark, mossTexture, fernTexture, hangingMossTexture } from './textures';
 
@@ -326,31 +326,18 @@ export function cedarStand(spots: CedarSpot[], rng: Rng, o: { stretches: Array<[
   const bark = barkMaterial();
   const { material, depth } = crownMaterial();
   const groups = o.stretches.map(() => new THREE.Group());
-  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), sc = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), c = new THREE.Color();
+  const q = new THREE.Quaternion(), p = new THREE.Vector3(), sc = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
   o.stretches.forEach(([z0, z1], si) => {
     const mine = spots.filter((s) => s.z <= z0 && s.z > z1);
     vs.forEach((v, vi) => {
       const list = mine.filter((_, i) => (i + Math.round(Math.abs(mine[i].x))) % vs.length === vi);
       if (!list.length) return;
-      const trunks = new THREE.InstancedMesh(v.trunk, bark, list.length);
-      const crowns = new THREE.InstancedMesh(v.crown, material, list.length);
-      crowns.customDepthMaterial = depth;
+      const copies: THREE.Matrix4[] = [], colors: THREE.Color[] = [];
       list.forEach((s, i) => {
-        q.setFromAxisAngle(up, s.rot); p.set(s.x, s.y, s.z); sc.setScalar(s.s);
-        m.compose(p, q, sc);
-        trunks.setMatrixAt(i, m); crowns.setMatrixAt(i, m);
-        c.set(o.leaves[i % o.leaves.length]).offsetHSL(rng.range(-0.02, 0.02), rng.range(-0.05, 0.05), rng.range(-0.04, 0.03));
-        crowns.setColorAt(i, c);
+        copies.push(new THREE.Matrix4().compose(p.set(s.x, s.y, s.z), q.setFromAxisAngle(up, s.rot), sc.setScalar(s.s)));
+        colors.push(new THREE.Color(o.leaves[i % o.leaves.length]).offsetHSL(rng.range(-0.02, 0.02), rng.range(-0.05, 0.05), rng.range(-0.04, 0.03)));
       });
-      for (const im of [trunks, crowns]) {
-        im.instanceMatrix.needsUpdate = true;
-        im.computeBoundingSphere();
-        im.userData.keep = true;
-        im.receiveShadow = true;
-      }
-      crowns.instanceColor!.needsUpdate = true;
-      trunks.castShadow = !!o.castShadow;
-      groups[si].add(trunks, crowns);
+      groups[si].add(leafField(v.crown, { material, depth }, copies, colors, { wood: { geometry: v.trunk, material: bark, castShadow: !!o.castShadow }, receiveShadow: true }));
     });
   });
   return groups;

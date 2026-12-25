@@ -1,42 +1,23 @@
 import * as THREE from 'three';
-import { box, cyl, glow, mesh } from '../../../engine/Builders';
-import { boxUV, charToon, Painter, repeatUV } from '../../../engine/Paint';
+import { box, cyl, glow, mesh, type Placement } from '../../../engine/Builders';
+import { model, placeModel } from '../../../engine/Models';
+import { charToon, Painter, repeatUV } from '../../../engine/Paint';
 import { Rng, TAU, clamp, lerp, smoothstep } from '../../../engine/math';
 import { SETS, Y } from '../layout';
 import { optimize, type BuiltSet, type SetContext } from '../common';
 import { tiled } from '../buildings';
-import { bistroChair, bistroTable, rooftopBackdrop, toonE } from '../props';
+import { bistroChairs, bistroTables, rooftopBackdrop, toonE } from '../props';
 import { css, damask, lettering, mosaic, panelling, PAL, plaster } from '../textures';
 import { lightShaft } from '../lens';
+
+/** Café hall and giant room, in world z. */
+export const CAFE = { front: -252, arch: -342, back: -458, halfW: 10.5, height: 9.5, giantHalfW: 40, giantH: 44, tableFront: -388, tableBack: -470, tableHalfW: 22 };
 
 /*
  * The Café des 2 Moulins, then a dream: through an arch at the back the room grows enormous, and the moped
  * rides up a red gingham tablecloth onto a giant table, past a crème brûlée, a cup of coffee, sugar cubes
  * and a trembling wine glass.
  */
-
-/** Café hall and giant room, in world z. */
-export const CAFE = { front: -252, arch: -342, back: -458, halfW: 10.5, height: 9.5, giantHalfW: 40, giantH: 44, tableFront: -388, tableBack: -470, tableHalfW: 22 };
-
-function bottlesTexture(seed = 101) {
-  const p = new Painter(512, 256, seed).fill('#2a1a12');
-  const g = p.g, rng = p.rng;
-  for (let s = 0; s < 3; s++) {
-    const y = 30 + s * 80;
-    for (let x = 6; x < 506;) {
-      const w = rng.range(14, 22), h = rng.range(46, 66);
-      const c = rng.pick(['#2a5a2a', '#6a1a1a', '#c8a040', '#e8e0c0', '#8a4a1a', '#3a6a5a', '#d87a2a', '#f0d070']);
-      g.fillStyle = c; g.fillRect(x, y + 70 - h, w, h);
-      g.fillRect(x + w * 0.35, y + 70 - h - 18, w * 0.3, 18);
-      g.fillStyle = 'rgba(255,255,255,0.28)'; g.fillRect(x + 2, y + 70 - h + 4, 3, h - 8);
-      g.fillStyle = rng.pick(['#f0e8d0', '#e8c070', '#c82a2a']); g.fillRect(x + 2, y + 70 - h * 0.55, w - 4, h * 0.22);
-      x += w + rng.range(2, 6);
-    }
-    g.fillStyle = '#c8a050'; g.fillRect(0, y + 70, 512, 6);
-  }
-  p.vgrad([[0, 'rgba(255,220,150,0.15)'], [1, 'rgba(0,0,0,0.2)']]);
-  return p.texture({ repeat: [1, 1] });
-}
 
 /** A café poster: two windmills against a sunset, the café's name in red script. */
 function moulinsPoster() {
@@ -162,8 +143,6 @@ export function buildCafe(ctx: SetContext): Cafe {
   const wood = charToon({ color: 0x4a2a18, rim: 0.3, emissive: new THREE.Color(0x1a0a04) });
   const brass = charToon({ color: 0xd8a848, rim: 0.6, emissive: new THREE.Color(0x3a2808) });
   const zinc = silverMaterial();
-  const leather = charToon({ color: 0x2a5a3a, rim: 0.4, emissive: new THREE.Color(0x061a0c) });
-  const redLeather = charToon({ color: 0x8a1a18, rim: 0.4, emissive: new THREE.Color(0x200404) });
   const globe = glow(0xffe0a0, 1.7);
 
   // ---------- the hall ----------
@@ -216,21 +195,22 @@ export function buildCafe(ctx: SetContext): Cafe {
   const barZ0 = -262, barZ1 = -318, barX = x0 - 5.2;
   {
     const len = barZ0 - barZ1, zc = (barZ0 + barZ1) / 2;
-    const front = new THREE.Mesh(boxUV(new THREE.BoxGeometry(1.4, 1.5, len), 3, 2.2), new THREE.MeshLambertMaterial({ map: panelling(0x6a2a18, 117) }));
-    front.position.set(barX, y0 + 0.75, zc); arch.add(front);
-    decor.add(box(1.8, 0.12, len + 0.4, zinc, barX, y0 + 1.56, zc));
+    // bays of panelled bar under a metal top, their fronts to the room; the stools stand along the foot rail
+    const bays = 23, bay = len / bays, k = bay / 1.6;
+    const row = (step: number, from: number, f: (z: number, i: number) => Placement) => { const out: Placement[] = []; for (let z = barZ0 - from, i = 0; z > barZ1 + 0.1; z -= step, i++) out.push(f(z, i)); return out; };
+    decor.add(placeModel('bar_front', { wood: 0x5a2416, panel: 0x6e2c1a, trim: 0x7a3820, top: 0xcfc6b4, metal: 0xd8a848 },
+      row(bay, bay / 2, (z) => ({ x: barX + 0.36, y: y0, z, scale: k, rot: Math.PI / 2 })), { self: 0.12, castShadow: false, receiveShadow: true }));
     // a raised duckboard behind the bar, so whoever serves stands tall over the zinc
     decor.add(box(2.6, 0.35, len, charToon({ color: 0x5a3a24, rim: 0.2 }), barX - 2.0, y0 + 0.17, zc));
-    decor.add(box(0.06, 0.06, len, brass, barX + 1.05, y0 + 0.3, zc));
-    // stools
-    for (let z = barZ0 - 3; z > barZ1 + 2; z -= 3.6) {
-      decor.add(cyl(0.3, 0.3, 0.12, redLeather, barX + 1.6, y0 + 0.95, z, 14));
-      decor.add(cyl(0.05, 0.06, 0.9, brass, barX + 1.6, y0 + 0.45, z, 6));
-      decor.add(cyl(0.26, 0.3, 0.06, brass, barX + 1.6, y0 + 0.03, z, 12));
-    }
+    decor.add(placeModel('stool_bar', { seat: 0xa02420, metal: 0xd8a848 }, row(3.6, 3, (z) => ({ x: barX + 1.75, y: y0, z, scale: 1.5, rot: z })).slice(0, -1), { self: 0.12, receiveShadow: true }));
     // back bar: shelves of bottles and a long mirror with a gilt frame
-    const bottles = tiled(0.3, 3.6, len, new THREE.MeshLambertMaterial({ map: bottlesTexture(), emissive: 0x2a1808, emissiveIntensity: 0.5 }), 6, 3.6, x0 - HW + 0.4, y0 + 3.4, zc);
-    decor.add(bottles);
+    const shelf = len / 18;
+    const shelves = row(shelf, shelf / 2, (z) => ({ x: x0 - HW + 0.42, y: y0 + 1.5, z, scale: shelf / 1.6, rot: Math.PI / 2 }));
+    for (const [n, half] of [['backbar_a', 0], ['backbar_b', 1]] as const) {
+      decor.add(placeModel(n, {
+        wood: 0x6a3420, back: 0x5a2a16, trim: 0xd8a848, glass1: 0x2f6a38, glass2: 0xb8641c, glass3: 0xc8d0a0, glass4: 0xa8281e, label1: 0xf2e8cc, label2: 0xe0a83c, cap1: 0xb02a20, cap2: 0xd8a848,
+      }, shelves.filter((_, i) => i % 2 === half), { self: 0.45, castShadow: false }));
+    }
     const mirror = mesh(new THREE.PlaneGeometry(len - 6, 2.0), new THREE.MeshLambertMaterial({ color: 0xc8b890, emissive: 0x3a3018 }), x0 - HW + 0.32, y0 + 6.6, zc);
     mirror.rotation.y = Math.PI / 2; decor.add(mirror);
     decor.add(box(0.2, 0.2, len - 5.6, brass, x0 - HW + 0.4, y0 + 7.7, zc), box(0.2, 0.2, len - 5.6, brass, x0 - HW + 0.4, y0 + 5.5, zc));
@@ -238,7 +218,7 @@ export function buildCafe(ctx: SetContext): Cafe {
     const name = mesh(new THREE.PlaneGeometry(16, 1.4), new THREE.MeshBasicMaterial({ map: lettering('Café des 2 Moulins', { fg: '#f3c76a', bg: '#3a0e0a', w: 1024, h: 96, italic: true }) }), x0 - HW + 0.36, y0 + 6.6, zc);
     name.rotation.y = Math.PI / 2; decor.add(name);
     // the espresso machine: a chrome dome with an eagle on top
-    const em = new THREE.Group(); em.position.set(barX - 0.3, y0 + 1.62, barZ0 - 18); decor.add(em);
+    const em = new THREE.Group(); em.position.set(barX - 0.3, y0 + 1.65, barZ0 - 18); decor.add(em);
     em.add(cyl(1.0, 1.1, 1.4, zinc, 0, 0.7, 0, 20));
     em.add(mesh(new THREE.SphereGeometry(1.0, 20, 10, 0, TAU, 0, Math.PI / 2), zinc, 0, 1.4, 0));
     em.add(mesh(new THREE.SphereGeometry(0.25, 10, 8), brass, 0, 2.5, 0));
@@ -251,29 +231,29 @@ export function buildCafe(ctx: SetContext): Cafe {
     const carrot = mesh(new THREE.OctahedronGeometry(0.9, 0), new THREE.MeshLambertMaterial({ color: 0xd8282a, emissive: 0x501010 }), 1.8, 6.6, 0); carrot.scale.set(0.35, 1.0, 1.4); tab.add(carrot);
   }
   // ---------- banquettes and tables along the right, and a row of tables down the middle ----------
+  const chairs: Placement[] = [], tables: Placement[] = [], benches: Placement[] = [], cups: Placement[] = [], wines: Placement[] = [];
   for (let i = 0; i < 6; i++) {
     const z = zF - 8 - i * 12;
-    decor.add(box(1.4, 0.7, 9, leather, x0 + HW - 1.0, y0 + 0.75, z));
-    decor.add(box(0.5, 1.4, 9, leather, x0 + HW - 0.45, y0 + 1.6, z));
+    for (let k = -2; k <= 2; k++) benches.push({ x: x0 + HW - 0.72, y: y0, z: z + k * 1.8, scale: 1.5, rot: -Math.PI / 2 });
     for (const dz of [-2.4, 2.4]) {
-      const t = bistroTable(1.25); t.position.set(x0 + HW - 3.2, y0, z + dz); decor.add(t);
-      const c = bistroChair(1.25); c.position.set(x0 + HW - 4.9, y0, z + dz); c.rotation.y = Math.PI / 2; decor.add(c);
+      tables.push({ x: x0 + HW - 3.2, y: y0, z: z + dz, scale: 1.25, rot: i });
+      chairs.push({ x: x0 + HW - 4.2, y: y0, z: z + dz, scale: 1.25, rot: Math.PI / 2 });
       // a cup and saucer on some tables
-      if ((i + dz) % 3 !== 0) { decor.add(cyl(0.12, 0.09, 0.14, toonE(0xf4efe4, 0.2), x0 + HW - 3.1, y0 + 1.0, z + dz, 10)); decor.add(cyl(0.2, 0.2, 0.02, toonE(0xf4efe4, 0.2), x0 + HW - 3.1, y0 + 0.94, z + dz, 12)); }
+if ((i + dz) % 3 !== 0) cups.push({ x: x0 + HW - 3.0, y: y0 + 0.93, z: z + dz + 0.1, scale: 2.1, rot: i + dz });
     }
   }
   for (let i = 0; i < 7; i++) {
     const z = zF - 12 - i * 10.5;
-    const t = bistroTable(1.25); t.position.set(x0 + 3.6, y0, z); decor.add(t);
-    for (const s of [-1, 1]) { const c = bistroChair(1.25); c.position.set(x0 + 3.6, y0, z + s * 1.15); c.rotation.y = s > 0 ? Math.PI : 0; decor.add(c); }
-    if (i % 2 === 0) decor.add(cyl(0.05, 0.05, 0.4, new THREE.MeshLambertMaterial({ color: 0x5a1a1a, emissive: 0x200404 }), x0 + 3.6, y0 + 1.12, z, 6));
+    tables.push({ x: x0 + 3.6, y: y0, z, scale: 1.25, rot: i * 2 });
+    for (const s of [-1, 1]) chairs.push({ x: x0 + 3.6, y: y0, z: z + s * 1.0, scale: 1.25, rot: s > 0 ? Math.PI : 0 });
+    if (i % 2 === 0) wines.push({ x: x0 + 3.6, y: y0 + 0.93, z, scale: 1.5, rot: i }); else cups.push({ x: x0 + 3.45, y: y0 + 0.93, z: z + 0.12, scale: 2.1, rot: i });
   }
+  decor.add(bistroChairs(chairs), bistroTables(tables));
+  decor.add(placeModel('banquette', { leather: 0x2f6a44, wood: 0x4a2a18, metal: 0xd8a848 }, benches, { self: 0.12, castShadow: false, receiveShadow: true }));
+  decor.add(placeModel('cup', { china: 0xf4efe4, coffee: 0x3a1c0c, metal: 0xc8c4bc }, cups, { self: 0.2, castShadow: false }));
+  decor.add(placeModel('wine', { glass: 0x1e3a22, label: 0xf0e6cc, cap: 0x8a1a1a, wine: 0x6a0c18, clear: new THREE.MeshLambertMaterial({ color: 0xf0f4ea, transparent: true, opacity: 0.35, emissive: 0x303428, side: THREE.DoubleSide }) }, wines, { self: 0.15, castShadow: false }));
   // potted palms by the windows
-  for (const z of [zF - 3, zF - 46, zA + 4]) {
-    const pot = new THREE.Group(); pot.position.set(x0 + HW - 1.2, y0, z); decor.add(pot);
-    pot.add(cyl(0.6, 0.45, 1.0, toonE(0x9a5a30, 0.1), 0, 0.5, 0, 12));
-    for (let k = 0; k < 9; k++) { const a = (k / 9) * TAU; const leaf = mesh(new THREE.SphereGeometry(1, 8, 6), charToon({ color: 0x3a6a2a, rim: 0.4 }), Math.cos(a) * 0.7, 1.9 + (k % 3) * 0.3, Math.sin(a) * 0.7); leaf.scale.set(0.9, 0.18, 0.35); leaf.rotation.set(0, -a, 0.5); pot.add(leaf); }
-  }
+  decor.add(placeModel('palm_pot', { pot: 0xb06a3a, earth: 0x3a2418, stem: 0x5a7a34, leaf: 0x46803a }, [zF - 3, zF - 46, zA + 4].map((z, i) => ({ x: x0 + HW - 1.5, y: y0, z, scale: 2.3, rot: i * 2 })), { self: 0.12, receiveShadow: true }));
   // a chalkboard of the day's dishes, a coat stand and a big round clock
   {
     const menu = new Painter(256, 320, 127).fill('#1e2420');
@@ -284,8 +264,7 @@ export function buildCafe(ctx: SetContext): Cafe {
     const board = mesh(new THREE.PlaneGeometry(2.2, 2.75), new THREE.MeshLambertMaterial({ map: menu.texture({ wrap: false }), emissive: 0x101410 }), x0 - HW + 0.32, y0 + 5.2, -326);
     board.rotation.y = Math.PI / 2; decor.add(board);
     const stand = new THREE.Group(); stand.position.set(x0 - 2.2, y0, zF - 2.4); decor.add(stand);
-    stand.add(cyl(0.05, 0.06, 3.4, wood, 0, 1.7, 0, 6));
-    for (let k = 0; k < 4; k++) { const hook = mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.5, 4), wood, Math.cos(k * 1.57) * 0.2, 3.2, Math.sin(k * 1.57) * 0.2); hook.rotation.z = Math.cos(k * 1.57) * 0.8; hook.rotation.x = -Math.sin(k * 1.57) * 0.8; stand.add(hook); }
+    stand.add(model('coat_stand', { wood: 0x5a3420 }, 1.85, { self: 0.1 }));
     const coat = mesh(new THREE.CylinderGeometry(0.25, 0.45, 1.6, 10), charToon({ color: 0x3a3a2a, rim: 0.3 }), 0.25, 2.4, 0); stand.add(coat);
     const face = new Painter(256, 256, 129).fill('#f6efdc');
     const fg = face.g; fg.strokeStyle = '#2a2018'; fg.lineWidth = 10; fg.beginPath(); fg.arc(128, 128, 120, 0, TAU); fg.stroke();
@@ -296,10 +275,9 @@ export function buildCafe(ctx: SetContext): Cafe {
     decor.add(mesh(new THREE.TorusGeometry(1.35, 0.12, 8, 32), brass, x0 - 8.8, y0 + 6.8, zA + 0.62));
   }
   // yellow globe lamps
-  for (let z = zF - 7; z > zA + 4; z -= 11) for (const x of [-4, 4]) {
-    decor.add(cyl(0.02, 0.02, 1.4, toonE(0x1a1a1a, 0), x0 + x, y0 + H - 0.7, z, 4));
-    decor.add(mesh(new THREE.SphereGeometry(0.5, 16, 12), globe, x0 + x, y0 + H - 1.7, z));
-  }
+  const lamps: Placement[] = [];
+  for (let z = zF - 7; z > zA + 4; z -= 11) for (const x of [-4, 4]) lamps.push({ x: x0 + x, y: y0 + H, z, scale: 1.75, rot: 0 });
+  decor.add(placeModel('globe_lamp', { metal: 0xd8a848, globe }, lamps, { self: 0.2, castShadow: false }));
   // posters on the left wall above the door end, and on the back wall
   decor.add(mesh(new THREE.PlaneGeometry(2.2, 3.3), new THREE.MeshLambertMaterial({ map: moulinsPoster(), emissive: 0x3a2010 }), x0 + 8.8, y0 + 5.4, zA + 0.6));
 
@@ -362,9 +340,7 @@ export function buildCafe(ctx: SetContext): Cafe {
       d.rotation.y = s * Math.PI / 2; arch.add(d);
     }
     // the table's legs and the giant chairs around it, mostly in shadow under the cloth
-    for (const s of [-1, 1]) {
-      const c = bistroChair(11); c.position.set(x0 + s * (T.hw + 8), y0, -420); c.rotation.y = -s * Math.PI / 2; decor.add(c);
-    }
+    decor.add(bistroChairs([-1, 1].map((s) => ({ x: x0 + s * (T.hw + 8), y: y0, z: -420, scale: 11, rot: -s * Math.PI / 2 }))));
   }
   // the ramp, set by its ends so it meets the floor and the table edge exactly
   {
@@ -478,7 +454,7 @@ export function buildCafe(ctx: SetContext): Cafe {
       bar: new THREE.Vector3(barX - 1.35, y0 + 0.35, -290), barYaw: Math.PI / 2,
       tabac: new THREE.Vector3(barX - 1.6, y0 + 0.35, barZ0 + 3.6), tabacYaw: Math.PI / 2,
       joseph: new THREE.Vector3(x0 + HW - 4.9, y0, zF - 8 - 3 * 12 - 2.4), josephYaw: Math.PI / 2,
-      espresso: new THREE.Vector3(barX - 0.3, y0 + 1.62, barZ0 - 18),
+      espresso: new THREE.Vector3(barX - 0.3, y0 + 1.65, barZ0 - 18),
     },
     creme: {
       group: creme,
