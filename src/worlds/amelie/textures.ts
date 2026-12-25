@@ -152,8 +152,9 @@ export function mosaic(seed = 17) {
   const S = 256;
   const p = new Painter(S, S, seed).fill('#d8cfbc');
   const g = p.g, rng = p.rng;
-  const r = 8, h = r * Math.sqrt(3);
-  for (let row = -1; row < S / h + 1; row++) for (let col = -1; col < S / (r * 3) + 2; col++) {
+  // eleven columns and 38 rows, so the pattern meets itself at the picture's edges
+  const r = S / 33, h = S / 19;
+  for (let row = -1; row < S / h * 2 + 2; row++) for (let col = -1; col < S / (r * 3) + 2; col++) {
     const x = col * r * 3 + (row % 2 ? r * 1.5 : 0), y = row * h / 2;
     const ring = (Math.floor((x + 1000) / 64) + Math.floor((y + 1000) / 64)) % 2;
     const cell = Math.round(x / 64) * 64, celly = Math.round(y / 64) * 64;
@@ -168,6 +169,50 @@ export function mosaic(seed = 17) {
   }
   p.dabs({ n: 40, colors: ['rgba(120,90,50,1)'], r: [10, 40], alpha: [0.03, 0.07] });
   return p.texture({ repeat: [1, 1] });
+}
+
+/** The relief of `mosaic`: tiles light, the joints between them dark (they are lower, and duller). */
+export function mosaicRelief() {
+  const S = 512, k = S / 256, r = 256 / 33, h = 256 / 19;
+  const p = new Painter(S, S, 18).fill('#e8e8e8'); // (joints: rough and low)
+  const g = p.g, rng = p.rng;
+  for (let row = -1; row < 256 / h * 2 + 2; row++) for (let col = -1; col < 256 / (r * 3) + 2; col++) {
+    const x = col * r * 3 + (row % 2 ? r * 1.5 : 0), y = row * h / 2;
+    const v = Math.round(rng.range(70, 104)); // (some tiles are more worn than others)
+    g.fillStyle = `rgb(${v},${v},${v})`;
+    g.beginPath();
+    for (let i = 0; i < 6; i++) { const a = (i / 6) * TAU; g.lineTo((x + Math.cos(a) * (r - 1)) * k, (y + Math.sin(a) * (r - 1)) * k); }
+    g.closePath(); g.fill();
+  }
+  return relief(p);
+}
+
+/** The relief of `panelling`: sunk mouldings round raised panels. */
+export function panellingRelief() {
+  const p = new Painter(192, 256, 36).fill('#c0c0c0');
+  const g = p.g;
+  g.filter = 'blur(1.5px)';
+  for (const [x, y, w, h] of [[16, 18, 160, 140], [16, 176, 160, 64]]) {
+    g.fillStyle = '#404040'; g.fillRect(x, y, w, h);
+    g.fillStyle = '#b0b0b0'; g.fillRect(x + 10, y + 10, w - 20, h - 20);
+  }
+  g.filter = 'none';
+  return relief(p);
+}
+
+/** Wood grain in grey, running up the picture: 0.5 is the wood's own colour. */
+export function woodGrain(seed = 44) {
+  const p = new Painter(256, 512, seed).fill('#828282');
+  p.lines({ n: 46, colors: ['#5c5c5c', '#a0a0a0'], alpha: [0.12, 0.3], width: [4, 14], vertical: true, wobble: 5 });
+  p.lines({ n: 260, colors: ['#3c3c3c', '#a8a8a8'], alpha: [0.1, 0.35], width: [0.5, 1.6], vertical: true, wobble: 3 });
+  return relief(p);
+}
+
+/** A picture of numbers, not colours. */
+function relief(p: Painter) {
+  const t = p.texture({ repeat: [1, 1] });
+  t.colorSpace = THREE.NoColorSpace;
+  return t;
 }
 
 // ---------------- buildings ----------------

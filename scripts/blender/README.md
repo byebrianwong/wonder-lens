@@ -7,11 +7,14 @@ generic pieces; none copies a film's prop.
 | Kit | What is in it | Used by |
 | --- | --- | --- |
 | `furniture` | bistro chair and table, bar stool, bench, bar front, bottle shelves, cup, wine, palm, coat stand, globe lamp | Amélie |
+| `cafe` | coffee machine, display counter, shop window, ceiling beam | Amélie |
+| `roofs` | chimney wall and stack, dormer, roof window, vents, aerial, roof terrace, parked car | Amélie |
+| `room` | bookcase, television set, quilt, window leaf, curtain pole | Amélie |
 | `home` | wardrobe, dresser, nightstand, iron bed, armchair, sofa, radiator, vase, table lamp, skirting, cornice | Amélie, Zubrowka |
 | `street` | lamp post, bollard, park bench, crate, barrel, luggage, porter's trolley, tub tree, flower bucket | Amélie |
 | `land` | boulders with and without snow, slab, crag, saguaros, barrel cactus, log | Zubrowka |
 
-Each kit is 155 to 220 KB to download, and a world only loads the kits it names.
+Each kit is 95 to 220 KB to download, and a world only loads the kits it names.
 
 ## Building
 

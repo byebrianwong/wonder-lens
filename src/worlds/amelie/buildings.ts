@@ -107,6 +107,18 @@ export function entranceTexture(paint: number, wall: number, seed = 81) {
   return { map: p.texture({ wrap: false }), emissive: e.texture({ wrap: false }) };
 }
 
+/** Collects the pieces of many roofs in world space, so a whole city shares one set of copies (see sets/rooftops.ts). */
+export interface RoofPieces {
+  zinc: THREE.Material; tiles: THREE.Material;
+  /** walls other than the front: the back, and the left and right ends */
+  walls: (ends: { facade: THREE.Material; side: THREE.Material }) => { back: THREE.Material; left: THREE.Material; right: THREE.Material };
+  dormers: Placement[]; dormersLit: Placement[]; skylights: THREE.Matrix4[];
+  /** long stacks on the party walls, and square ones */
+  stacks: Placement[]; smallStacks: Placement[]; vents: Placement[];
+  /** draws of its own, so that the number of pieces does not move the buildings */
+  rng: Rng;
+}
+
 export interface BuildingSpec {
   bays: number;
   storeys: number;
@@ -125,6 +137,8 @@ export interface BuildingSpec {
   rng: Rng;
   /** world-space chimney stacks are recorded here so a whole street shares one instanced mesh */
   chimneys?: Placement[];
+  /** a detailed roof instead of the plain one: its pieces are recorded here */
+  pieces?: RoofPieces;
   /** the building's world transform, needed to record chimneys */
   place?: { x: number; y: number; z: number; yaw: number };
 }
@@ -140,6 +154,7 @@ export const railMat = () => shared('rail', () => new THREE.MeshLambertMaterial(
 export const corniceMat = (wall: number) => shared(`cornice${wall}`, () => toonE(new THREE.Color(wall).multiplyScalar(1.04).getHex(), 0.06));
 export const plasterMat = (wall: number) => shared(`plaster${wall}`, () => new THREE.MeshLambertMaterial({ map: plaster(wall, wall % 97) }));
 export const brickMat = () => shared('brick', () => new THREE.MeshLambertMaterial({ map: brick() }));
+const roofTiles = () => shared('tiles', () => new THREE.MeshLambertMaterial({ map: brick(0xa8583a, 91) }));
 const potMat = () => shared('pot', () => toonE(0xb86a44, 0.08));
 const dormerGlass = () => shared('dormerGlass', () => new THREE.MeshLambertMaterial({ color: 0x3a4440, emissive: 0xffc870, emissiveIntensity: 0 }));
 const dormerLit = () => shared('dormerLit', () => new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffd08a).multiplyScalar(1.1) }));
@@ -167,8 +182,9 @@ export function parisBuilding(o: BuildingSpec) {
   const w = o.bays * BAY, d = o.depth, rng = o.rng;
   const upperH = o.storeys * STOREY;
   const top = GROUND + upperH;
+  const ends = o.pieces?.walls(o) ?? { back: o.side, left: o.side, right: o.side };
   // body: the front face gets the facade, the others plain plaster; the ground floor is a separate box
-  const body = tiled(w, upperH, d, [o.side, o.side, o.side, o.side, o.facade, o.side], BAY * 3, STOREY * 2, 0, GROUND + upperH / 2, -d / 2);
+  const body = tiled(w, upperH, d, [ends.right, ends.left, o.side, o.side, o.facade, ends.back], BAY * 3, STOREY * 2, 0, GROUND + upperH / 2, -d / 2);
   body.castShadow = true; body.receiveShadow = true;
   g.add(body);
   const gf = o.ground;
@@ -231,7 +247,8 @@ export function parisBuilding(o: BuildingSpec) {
   if (leaves.length) g.add(instanced(geraniumGeo.leaf, geraniumLeaf(), leaves));
   if (blooms.length) g.add(instanced(geraniumGeo.bloom, geraniumFlower(), blooms));
   // the roof
-  if ((o.roof ?? 'mansard') === 'mansard') {
+  if (o.pieces && o.place) detailedRoof(g, o, w, d, top);
+  else if ((o.roof ?? 'mansard') === 'mansard') {
     const roof = mesh(mansardRoof(w + 0.3, d + 0.3, 3.4, 1.5), zincMat(), 0, top + 0.4, -d / 2);
     roof.castShadow = true; g.add(roof);
     // dormers along the front slope
@@ -245,11 +262,11 @@ export function parisBuilding(o: BuildingSpec) {
       g.add(dg);
     }
   } else {
-    const roof = mesh(gableRoof(w, d, 3.6, 0.4), shared('tiles', () => new THREE.MeshLambertMaterial({ map: brick(0xa8583a, 91) })), 0, top + 0.4, -d / 2);
+    const roof = mesh(gableRoof(w, d, 3.6, 0.4), roofTiles(), 0, top + 0.4, -d / 2);
     roof.castShadow = true; g.add(roof);
   }
   // chimneys, recorded in world space for one instanced mesh per street
-  if (o.chimneys && o.place) {
+  if (o.chimneys && o.place && !o.pieces) {
     const nc = rng.int(1, 3);
     for (let i = 0; i < nc; i++) {
       const lx = rng.range(-w / 2 + 1.5, w / 2 - 1.5), lz = -d / 2 + rng.range(-d / 4, d / 4);
@@ -258,6 +275,58 @@ export function parisBuilding(o: BuildingSpec) {
     }
   }
   return g;
+}
+
+/** A roof with rolled hips and gutters, whose dormers, chimneys and roof windows go to `o.pieces`. */
+function detailedRoof(g: THREE.Group, o: BuildingSpec, w: number, d: number, top: number) {
+  const { zinc, tiles, rng, dormers, dormersLit, skylights, stacks, smallStacks, vents } = o.pieces!;
+  const { x: px, y: py, z: pz, yaw } = o.place!;
+  const c = Math.cos(yaw), s = Math.sin(yaw), base = top + 0.4;
+  const at = (x: number, y: number, z: number, rot = 0, scale = 1): Placement => ({ x: px + c * x + s * z, y: py + y, z: pz - s * x + c * z, rot: yaw + rot, scale });
+  if (o.roof === 'gable') {
+    const roof = mesh(gableRoof(w, d, 3.6, 0.4), tiles, 0, base, -d / 2);
+    roof.castShadow = roof.receiveShadow = true; g.add(roof);
+    const ridge = cylBetween([-w / 2 - 0.4, 3.62, 0], [w / 2 + 0.4, 3.62, 0], 0.16, potMat()); ridge.position.y += base; ridge.position.z -= d / 2; g.add(ridge);
+    for (const k of rng.chance(0.5) ? [-1, 1] : [rng.pick([-1, 1])]) smallStacks.push(at(k * (w / 2 - 1.2), base + 2.3, -d / 2 + rng.range(-1, 1), 0));
+    return;
+  }
+  const H = 3.4, IN = 1.5, rw = w + 0.3, rd = d + 0.3;
+  const roof = mesh(mansardRoof(rw, rd, H, IN), zinc, 0, base, -d / 2);
+  roof.castShadow = roof.receiveShadow = true; g.add(roof);
+  // rolls along the hips and the top edges, and a gutter round the eaves
+  const hw = rw / 2, hd = rd / 2, iw = hw - IN, id = hd - IN;
+  const edges = new THREE.Group(); edges.position.set(0, base, -d / 2); g.add(edges);
+  const B = [[-hw, hd], [hw, hd], [hw, -hd], [-hw, -hd]], T = [[-iw, id], [iw, id], [iw, -id], [-iw, -id]];
+  for (let i = 0; i < 4; i++) {
+    const j = (i + 1) % 4;
+    edges.add(cylBetween([B[i][0], 0, B[i][1]], [T[i][0], H, T[i][1]], 0.1, zinc), cylBetween([T[i][0], H, T[i][1]], [T[j][0], H, T[j][1]], 0.12, zinc), cylBetween([B[i][0] * 1.03, 0.02, B[i][1] * 1.03], [B[j][0] * 1.03, 0.02, B[j][1] * 1.03], 0.13, zinc));
+  }
+  // dormers on the front and the back, clear of the hips
+  const n = Math.max(1, o.bays - 1);
+  for (const back of [0, 1]) for (let b = 0; b < n; b++) {
+    const x = n > 1 ? (w / 2 - 2.45) * ((2 * b) / (n - 1) - 1) : 0;
+    (rng.chance(0.4) ? dormersLit : dormers).push(back ? at(x, base + 0.35, -d - 0.12, Math.PI) : at(x, base + 0.35, 0.12));
+  }
+  // roof windows in the end slopes
+  const tilt = Math.atan2(H, IN);
+  for (const e of [-1, 1]) for (let k = 0; k < 2; k++) {
+    if (rng.chance(0.45)) continue;
+    const p = at(e * (hw - IN * 0.45), base + H * 0.45, -d / 2 + (k ? 1 : -1) * d * 0.2, (e * Math.PI) / 2);
+    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(tilt, p.rot, 0, 'YXZ'));
+    skylights.push(new THREE.Matrix4().compose(new THREE.Vector3(p.x, p.y, p.z), q, new THREE.Vector3(1, 1, 1)));
+  }
+  // chimneys stand on the party walls
+  for (const e of [-1, 1]) if (rng.chance(0.72)) stacks.push(at(e * (iw - 0.1), base + 1.6, -d / 2 + rng.range(-0.8, 0.8), Math.PI / 2, rng.range(0.85, 0.96)));
+  if (rng.chance(0.7)) vents.push(at(rng.range(-iw / 2, iw / 2), base + H, -d / 2 + rng.range(-1, 1), rng.range(0, TAU)));
+}
+
+/** A thin rod between two points. */
+function cylBetween(a: [number, number, number], b: [number, number, number], r: number, mat: THREE.Material) {
+  const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b), dir = B.clone().sub(A), len = dir.length();
+  const m = mesh(new THREE.CylinderGeometry(r, r, len, 4, 1, true), mat);
+  m.position.copy(A).addScaledVector(dir, 0.5);
+  m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+  return m;
 }
 
 /** Brick chimney stacks with a row of terracotta pots, instanced from world placements. */

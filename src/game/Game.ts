@@ -19,6 +19,7 @@ import { bookProgress, catalogOf, clearBook, loadBook, recordPhoto, recordReques
 import { currentRequests, dropRequests, requestMet, requestText } from './Requests';
 import { BookView } from './BookView';
 import { loadModels } from '../engine/Models';
+import { loadBakes } from '../engine/Baked';
 import { setDetail } from '../engine/Detail';
 
 export interface GameOptions {
@@ -105,7 +106,7 @@ export class Game {
   async start() {
     const { renderer, def, audio } = this.o;
     this.rig = new CameraRig(def.fov, renderer.aspect);
-    await loadModels(def.models ?? []);
+    await Promise.all([loadModels(def.models ?? []), loadBakes(def.bakes)]);
     const t0 = performance.now();
     renderer.fx.air.low = this.o.lowDetail;
     setDetail(this.o.lowDetail ? 0.6 : 1);
