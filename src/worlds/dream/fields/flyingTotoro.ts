@@ -128,12 +128,9 @@ export function makeFlyingTotoro(): FlyingTotoro {
   const pose = { out: [1.25, 1.25] as [number, number], up: [-0.22, -0.22] as [number, number], mouth: 0.55, lean: 0.06 };
   totoro.pose = pose;
   totoro.group.updateMatrixWorld(true);
-  const chest = totoro.group.getObjectByName('chest') as THREE.Bone | undefined;
   const head = totoro.group.getObjectByName('head') as THREE.Bone | undefined;
-  // his arms are groups hung on the chest bone; the +x one is the one Chu hangs from
-  const rightArm = chest?.children.find((c) => !(c as THREE.Bone).isBone && (c as THREE.Group).isGroup && c.position.x > 0.5) as THREE.Group | undefined;
-  // both arms flap and go up in the roar
-  chest?.children.forEach((c) => { if (!(c as THREE.Bone).isBone && (c as THREE.Group).isGroup) moving.add(c); });
+  // the arm Chu hangs from
+  const rightArm = totoro.group.getObjectByName('arm1') as THREE.Bone | undefined;
 
   // ---------- Satsuki and Mei in their nightclothes, on his belly ----------
   const satsuki = makeKid({

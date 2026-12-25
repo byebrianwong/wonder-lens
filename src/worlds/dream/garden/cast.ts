@@ -148,8 +148,7 @@ function buildCast(): Cast {
 
   // ---- seats on Totoro, and the paw Chu hangs from ----
   totoro.group.updateMatrixWorld(true);
-  const chest = totoro.group.getObjectByName('chest');
-  const arm = chest?.children.find((c) => !(c as THREE.Bone).isBone && (c as THREE.Group).isGroup && c.position.x > 0.5) ?? null;
+  const arm = totoro.group.getObjectByName('arm1') ?? null;
   const pawLocal = new THREE.Vector3(0.15, -1.5, 0.05);
   const chibiSlot = new THREE.Vector3(-0.32, 4.6, 0.48);
   const headBone = totoro.group.getObjectByName('head');
