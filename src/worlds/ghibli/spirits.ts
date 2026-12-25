@@ -1,11 +1,13 @@
 import * as THREE from 'three';
 import { glow } from '../../engine/Builders';
 import { charToon } from '../../engine/Paint';
-import { sculpt, profileShape, limbGeometry, Rig, band, Spring, envelope, easeOutBack, outline } from '../../engine/Rig';
+import { skinModels, type Piece } from '../../engine/SkinModel';
+import { modelParts, type Look } from '../../engine/Models';
+import { sculpt, profileShape, limbGeometry, Rig, band, Spring, envelope, easeOutBack } from '../../engine/Rig';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { clamp, lerp, Rng, smoothstep, TAU } from '../../engine/math';
-import { noFaceMask, noFaceBody, kodamaFace, ponyoBody, finTexture, radishSkin, lacquer, grinTexture } from './characterTextures';
-import { type Character, surfaceAt, polarAtHeight, alignTo, surfaceMouth } from './character';
+import { clamp, lerp, Rng, smoothstep } from '../../engine/math';
+import { kodamaFace, ponyoBody, finTexture, grinTexture } from './characterTextures';
+import { type Character, surfaceAt, polarAtHeight, surfaceMouth } from './character';
 
 // ---------------- No-Face ----------------
 export interface NoFace extends Character {
@@ -17,57 +19,57 @@ export interface NoFace extends Character {
   turn: number;
 }
 
+// Outlines from the top to the ground, [height, radius]; the models in scripts/blender/kits/spirits.py follow the same ones.
+// No-Face: tall and soft-shouldered, widening to a robe that trails on the floor. The Radish Spirit: a huge white radish.
+const NOFACE: Array<[number, number]> = [[4.6, 0], [4.5, 0.42], [4.2, 0.68], [3.7, 0.76], [3.0, 0.78], [2.2, 0.86], [1.4, 1.0], [0.6, 1.16], [0.12, 1.28], [0.0, 0]];
+
+type At = [number, number, number];
+const SHOULDER = (s: number): At => [s * 0.74, 3.3, 0.05];
+
 export function makeNoFace(): NoFace {
   const g = new THREE.Group();
-  const ink = 0x050508;
-  // tall and soft-shouldered, widening to a robe that trails on the floor
-  const shape = profileShape([[4.6, 0], [4.5, 0.42], [4.2, 0.68], [3.7, 0.76], [3.0, 0.78], [2.2, 0.86], [1.4, 1.0], [0.6, 1.16], [0.12, 1.28], [0.0, 0]], { depth: 0.8 });
+  const shape = profileShape(NOFACE, { depth: 0.8 });
   const pY = (y: number) => polarAtHeight(shape, y);
   const rig = new Rig(g, [
     { name: 'root', at: [0, 0, 0] },
     { name: 'low', parent: 'root', at: [0, 1.0, 0] },
     { name: 'mid', parent: 'low', at: [0, 2.3, 0] },
     { name: 'top', parent: 'mid', at: [0, 3.5, 0] },
+    ...[-1, 1].flatMap((s) => [{ name: `shoulder${s}`, parent: 'mid', at: SHOULDER(s) }, { name: `elbow${s}`, parent: `shoulder${s}`, at: [s * 0.74, 2.55, 0.05] as At }]),
   ]);
   const B = rig.bones;
   const weights = (p: THREE.Vector3) => {
     const top = band(p.y, 3.0, 3.9), low = 1 - band(p.y, 0.8, 2.2);
     return { root: Math.max(0, 1 - band(p.y, 0.0, 0.9)) * 0.7, low, mid: Math.max(0, 1 - low - top), top };
   };
-  const bodyMat = charToon({ map: noFaceBody(), transparent: true, opacity: 0.94, emissive: 0x0a0c18, rim: 0.65, shade: 0x9aa0cc });
-  const body = rig.skin(sculpt(shape, 48, 40), bodyMat, weights);
-  outline(body, ink, 1.4, 0.04);
+  // his cloak, mask and arms are modelled in Blender (the `spirits` kit)
+  const cloak = charToon({ color: 0x15161f, vertexColors: true, emissive: 0x0a0c18, rim: 0.65, shade: 0x9aa0cc });
+  // a little self-light keeps the mask pale on the night sea, like the film
+  const mask = charToon({ color: 0xffffff, vertexColors: true, selfLight: 0.2, rim: 0.1, shade: 0xb0b4d0 });
+  const face = surfaceAt(shape, 0, pY(3.6)).p;
+  const pieces: Piece[] = [{ model: 'noface_cloak', look: { cloak }, at: [0, 0, 0], joint: (p) => Object.entries(weights(p)) }];
+  for (const s of [-1, 1]) {
+    // the whole arm bends at the elbow, 0.75 below the shoulder
+    pieces.push({ model: 'noface_arm', look: { arm: 0x15161e, hand: 0x2e2e3a }, at: SHOULDER(s), mirror: s < 0, joint: (p) => { const k = band(p.y, 2.47, 2.63); return [[`shoulder${s}`, k], [`elbow${s}`, 1 - k]]; } });
+  }
+  skinModels(rig, pieces, { rim: 0.6, self: 0.04 });
+  const maskLook: Look = { mask: 0xe9e6de, mark: 0x6d5284, eye: 0x120e18, line: 0x2a2230 };
   const onBone = (bone: string, obj: THREE.Object3D, at: THREE.Vector3) => {
     obj.position.copy(at).sub(new THREE.Vector3().setFromMatrixPosition(B[bone].matrixWorld));
     B[bone].add(obj);
     return obj;
   };
-  // the mask: gently curved so it catches the light, standing just off the face
-  const maskGeo = new THREE.PlaneGeometry(1.15, 1.45, 16, 20);
-  const mp = maskGeo.attributes.position as THREE.BufferAttribute;
-  for (let i = 0; i < mp.count; i++) { const x = mp.getX(i), y = mp.getY(i); mp.setZ(i, -x * x * 0.45 - y * y * 0.06); }
-  maskGeo.computeVertexNormals();
-  const maskTex = noFaceMask();
-  // a little self-light keeps the mask pale on the night sea, like the film
-  const mask = new THREE.Mesh(maskGeo, charToon({ map: maskTex, color: 0xd4d4d4, emissive: 0x303038, emissiveMap: maskTex, alphaTest: 0.5, rim: 0.1, shade: 0xb0b4d0 }));
-  const face = surfaceAt(shape, 0, pY(3.6));
-  onBone('top', mask, face.p.clone().add(new THREE.Vector3(0, 0, 0.12)));
+  const maskObj = new THREE.Group();
+  for (const x of modelParts('noface_mask', maskLook)) maskObj.add(new THREE.Mesh(x.geometry, mask));
+  onBone('top', maskObj, face.clone().add(new THREE.Vector3(0, 0, 0.1)));
   // the big mouth in his front, under the mask
-  const mouth = surfaceMouth({ shape, rig, weights, top: pY(2.95), drop: pY(1.9) - pY(2.95), halfWidth: 0.95, tex: grinTexture(), lift: 0.03, curl: 0.03 });
+  const mouth = surfaceMouth({ shape, rig, weights, top: pY(2.95), drop: pY(1.9) - pY(2.95), halfWidth: 0.95, tex: grinTexture(), lift: 0.05, curl: 0.03 });
   let mouthOpen = -1;
-  // thin dark arms with pale little hands; gold appears in the hands when he offers it
-  const armMat = charToon({ color: 0x15161e, rim: 0.6, shade: 0x9aa0cc });
-  const handMat = charToon({ color: 0x2a2a34, rim: 0.5 });
+  // gold appears in his hands when he offers it
   const goldMat = glow(0xffc93a, 1.7);
-  const arms: Array<{ sh: THREE.Group; el: THREE.Group; gold: THREE.Group }> = [];
+  const arms: Array<{ sh: THREE.Object3D; el: THREE.Object3D; gold: THREE.Group }> = [];
   for (const s of [-1, 1]) {
-    const sh = new THREE.Group();
-    sh.add(new THREE.Mesh(limbGeometry(0.1, 0.08, 0.75, 10, 4), armMat));
-    const el = new THREE.Group(); el.position.y = -0.75; sh.add(el);
-    el.add(new THREE.Mesh(limbGeometry(0.08, 0.07, 0.7, 10, 4), armMat));
-    const hand = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 10), handMat);
-    hand.scale.set(0.11, 0.07, 0.15); hand.position.set(0, -0.74, 0.04);
-    el.add(hand);
+    const sh = B[`shoulder${s}`], el = B[`elbow${s}`];
     const gold = new THREE.Group();
     const gr = new Rng(40 + s);
     for (let i = 0; i < 5; i++) {
@@ -76,11 +78,9 @@ export function makeNoFace(): NoFace {
       nug.rotation.set(gr.range(0, 3), gr.range(0, 3), 0);
       gold.add(nug);
     }
-    gold.position.set(0, -0.68, 0.12);
+    gold.position.set(0, -0.76, 0.12);
     gold.visible = false;
     el.add(gold);
-    sh.rotation.z = s * 0.12;
-    onBone('mid', sh, new THREE.Vector3(s * 0.74, 3.3, 0.05));
     arms.push({ sh, el, gold });
   }
   const sp = { offer: new Spring(0, 1.6, 0.8), gulp: new Spring(0, 4, 0.55), lean: new Spring(0, 2, 0.6) };
@@ -126,78 +126,30 @@ export interface RadishSpirit extends Character { bow(): void }
 
 export function makeRadishSpirit(): RadishSpirit {
   const g = new THREE.Group();
-  const ink = 0x3a3428;
-  // a huge white radish: a round body that narrows up into the head
-  const shape = profileShape([[4.35, 0], [4.25, 0.55], [3.95, 0.86], [3.35, 1.02], [2.5, 1.22], [1.5, 1.34], [0.7, 1.18], [0.18, 0.7], [0.0, 0]], { depth: 0.9 });
-  const pY = (y: number) => polarAtHeight(shape, y);
   const rig = new Rig(g, [
     { name: 'root', at: [0, 0, 0] },
     { name: 'waist', parent: 'root', at: [0, 1.2, 0] },
     { name: 'chest', parent: 'waist', at: [0, 2.6, 0] },
+    ...[-1, 1].map((s) => ({ name: `arm${s}`, parent: 'chest', at: [s * 1.1, 2.55, 0.1] as At })),
   ]);
   const B = rig.bones;
-  const weights = (p: THREE.Vector3) => { const chest = band(p.y, 1.8, 3.0); return { waist: 1 - chest, chest }; };
-  const white = charToon({ map: radishSkin(), emissive: 0x2c3040, rim: 0.5 });
-  const body = rig.skin(sculpt(shape, 48, 36), white, weights);
-  outline(body, ink, 1.4, 0.04);
-  const onBone = (bone: string, obj: THREE.Object3D, at: THREE.Vector3) => {
-    obj.position.copy(at).sub(new THREE.Vector3().setFromMatrixPosition(B[bone].matrixWorld));
-    B[bone].add(obj);
-    return obj;
+  /** his feet stay where they are, and the rest folds from the waist */
+  const weights = (p: THREE.Vector3): Array<[string, number]> => { const chest = band(p.y, 1.8, 3.0), root = 1 - band(p.y, 0.25, 0.8); return [['root', root], ['waist', Math.max(0, 1 - chest - root)], ['chest', chest]]; };
+  // he is modelled in Blender (the `spirits` kit): folds of flesh, root hairs, a lacquer bowl for a hat and a loincloth
+  const look: Look = {
+    flesh: 0xe8e0cf, root: 0xd8ccb0, cheek: 0xe8a8a0, eye: 0x1c1a20, shine: 0xffffff, mouth: 0x7a3a3a, cloth: 0xb8322a, trim: 0xe0b050,
+    lacquer: 0xc23028, gold: 0xe0b050, leaf: 0x5e9a3e, leaf2: 0x7cb04c, stem: 0xa8c878,
   };
-  const red = charToon({ map: lacquer(0xc23c2e), emissive: 0x3a0e0a, rim: 0.4 });
-  // a red lacquer bowl worn upside down as a hat, with leaves sprouting through it
-  const hat = new THREE.Mesh(new THREE.SphereGeometry(1.0, 28, 12, 0, TAU, 0, Math.PI / 2), red);
-  hat.scale.set(1, 0.6, 1);
-  onBone('chest', hat, new THREE.Vector3(0, 3.95, 0));
-  const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.38, 0.12, 20), red);
-  onBone('chest', foot, new THREE.Vector3(0, 4.58, 0));
-  outline(hat, ink, 1.3, 0.035);
-  const leafMat = charToon({ color: 0x5e9a3e, emissive: 0x10200a, rim: 0.3, side: THREE.DoubleSide });
-  for (let i = 0; i < 3; i++) {
-    const leaf = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 8), leafMat);
-    leaf.scale.set(0.16, 0.5, 0.05); leaf.rotation.set(0, (i / 3) * TAU, (i - 1) * 0.4);
-    onBone('chest', leaf, new THREE.Vector3(Math.sin(i) * 0.1, 4.95, Math.cos(i) * 0.1));
-  }
-  // small dark eyes, pink cheeks and a tiny mouth on the front of the head
-  const dark = charToon({ color: 0x222226, rim: 0 });
-  const cheek = charToon({ color: 0xe08c8c, emissive: 0x2a1010, rim: 0 });
-  for (const s of [-1, 1]) {
-    const e = surfaceAt(shape, s * 0.3, pY(3.5));
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.075, 12, 10), dark);
-    eye.scale.z = 0.5; alignTo(eye, e.n);
-    onBone('chest', eye, e.p.clone().addScaledVector(e.n, 0.01));
-    const c = surfaceAt(shape, s * 0.5, pY(3.2));
-    const ck = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 8), cheek);
-    ck.scale.set(0.17, 0.1, 0.03); alignTo(ck, c.n);
-    onBone('chest', ck, c.p.clone().addScaledVector(c.n, 0.005));
-  }
-  {
-    const m = surfaceAt(shape, 0, pY(3.2));
-    const mouth = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 8), dark);
-    mouth.scale.set(0.11, 0.05, 0.03); alignTo(mouth, m.n);
-    onBone('chest', mouth, m.p.clone().addScaledVector(m.n, 0.01));
-  }
-  // a red apron tied at the waist
-  const apronGeo = new THREE.CylinderGeometry(1.36, 1.42, 0.9, 32, 1, true, -1.2, 2.4);
-  const apron = new THREE.Mesh(apronGeo, charToon({ map: lacquer(0xb83a2e), emissive: 0x2a0a08, rim: 0.3, side: THREE.DoubleSide }));
-  onBone('waist', apron, new THREE.Vector3(0, 1.45, 0));
-  // stubby arms, one holding a little red bowl; two short root legs
-  const arms: THREE.Group[] = [];
-  for (const s of [-1, 1]) {
-    const sh = new THREE.Group();
-    sh.add(new THREE.Mesh(limbGeometry(0.26, 0.2, 0.6, 12, 4), white));
-    sh.rotation.z = s * 0.7;
-    onBone('chest', sh, new THREE.Vector3(s * 1.1, 2.55, 0.1));
-    arms.push(sh);
-  }
-  const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.16, 0.16, 16), red);
-  bowl.position.set(0, -0.78, 0.12);
+  skinModels(rig, [
+    { model: 'radish_body', look, at: [0, 0, 0], joint: weights },
+    ...[-1, 1].map((s): Piece => ({ model: 'radish_arm', look, at: [s * 1.1, 2.55, 0.1], mirror: s < 0, joint: `arm${s}` })),
+  ], { rim: 0.5, self: 0.12 });
+  const arms = [B['arm-1'], B.arm1];
+  // the little red bowl he carries
+  const red = charToon({ color: 0xc23c2e, emissive: 0x3a0e0a, rim: 0.4 });
+  const bowl = new THREE.Mesh(new THREE.LatheGeometry([[0.0, 0], [0.12, 0], [0.12, 0.04], [0.2, 0.09], [0.27, 0.2], [0.25, 0.2], [0.18, 0.1], [0, 0.07]].map(([x, y]) => new THREE.Vector2(x, y)), 24), red);
+  bowl.position.set(0, -1.1, 0.24);
   arms[1].add(bowl);
-  for (const s of [-1, 1]) {
-    const leg = new THREE.Mesh(limbGeometry(0.2, 0.16, 0.32, 10, 3), white);
-    onBone('waist', leg, new THREE.Vector3(s * 0.45, 0.28, 0.1));
-  }
   const sp = { bow: new Spring(0, 1.3, 0.75) };
   let bowT = -1;
   const ch: RadishSpirit = {
