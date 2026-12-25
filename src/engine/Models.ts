@@ -17,7 +17,7 @@ import { DetailField, type Part } from './Detail';
  */
 
 const FILES = import.meta.glob<string>('../models/*.kit', { query: '?url', import: 'default', eager: true });
-export type Kit = 'furniture' | 'home' | 'street' | 'land';
+export type Kit = 'furniture' | 'home' | 'street' | 'land' | 'catbus';
 
 /** the files store the vertex shade scaled by this, so that edges can be lighter than the plain colour (NEUTRAL in kit.py) */
 const NEUTRAL = 0.8;

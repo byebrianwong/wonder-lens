@@ -1,9 +1,9 @@
 import * as THREE from 'three';
-import { canvasTexture, glow } from '../../engine/Builders';
-import { charToon } from '../../engine/Paint';
-import { Rig, band, Spring, LookAt, limbGeometry, taperedTube, outline, envelope, easeInOut } from '../../engine/Rig';
+import { canvasTexture } from '../../engine/Builders';
+import { modelParts } from '../../engine/Models';
+import { skinModels, type Piece, type Weigh } from '../../engine/SkinModel';
+import { Rig, band, Spring, LookAt, envelope, easeInOut, type JointSpec } from '../../engine/Rig';
 import { clamp, damp, lerp } from '../../engine/math';
-import { sphereFur, catbusBody, catbusHead, catbusEye, catbusBands, catbusEar } from './characterTextures';
 import type { Character } from './character';
 
 export interface Catbus extends Character {
@@ -24,187 +24,106 @@ export interface Catbus extends Character {
   grin(): void;
 }
 
-const ORANGE = 0xdc8e3e;
+/** the coat and the rest of its plain colours; the lights have a material of their own */
+const COAT = {
+  fur: 0xdf9c48, stripe: 0x86481e, under: 0xa8622a, cream: 0xf6e4bc, inner: 0xf2b89a, dark: 0x3a2216, whisker: 0x3a2a20, nose: 0x8a3a2c,
+  mouth: 0x5a1418, tooth: 0xf6f0dc, mouse: 0x9c9890, pink: 0xe0a49a, wood: 0x6a4428, trim: 0x8a5c36, tin: 0x4a3a34, metal: 0xc89a4a,
+};
+const bright = (c: number, k: number) => new THREE.Color(c).multiplyScalar(k);
+const WINDOW = { glow: bright(0xffc060, 1.35) }, TAIL_LIGHT = { lamp: bright(0xff3a28, 2.4) };
+const EYE = { glow: bright(0xfff07a, 1.15), amber: bright(0xf09a18, 0.9), pupil: bright(0x140c06, 1), shine: bright(0xffffff, 1.6) };
 
+/** The line of the closed mouth on the head, by the angle round the face (mouth_line in scripts/blender/kits/catbus.py). */
+const MOUTH_TO = 1.22;
+const mouthLine = (th: number) => -0.5 + 0.42 * (th / MOUTH_TO) ** 2;
+
+const HEAD = new THREE.Vector3(0, 2.15, 3.55);
+const TAIL = new THREE.Vector3(0, 2.6, -3.55);
+const JOINTS = 6; // in the tail
+
+/** The Catbus. Its pieces are modelled in Blender (the `catbus` kit); here they are put on a skeleton and moved. */
 export function makeCatbus(): Catbus {
   const g = new THREE.Group();
-  const ink = 0x3a2416;
-  // window openings along both sides; they glow from the fur-lined cabin inside
-  const windows: Array<{ z: number; side: number; up: number }> = [];
-  for (const side of [-1, 1]) for (let i = 0; i < 4; i++) windows.push({ z: i * 1.45 - 2.2, side, up: 0.38 });
-  const bodyTex = catbusBody(windows);
-  const bodyMat = charToon({ map: bodyTex.map, emissive: 0xffe0a8, emissiveMap: bodyTex.glow, emissiveIntensity: 1.5, rim: 0.45 });
+  // eyes, windows and tail lights: plain light, bright enough to bloom
+  const lamp = new THREE.MeshBasicMaterial({ color: 0xffffff, vertexColors: true });
 
-  // ----- skeleton: a spine that flexes as it gallops, and the head -----
-  const rig = new Rig(g, [
+  // ----- skeleton: a spine that flexes as it gallops, the head and its jaw, six pairs of legs, the tail -----
+  const legs = [-1, 1].flatMap((side) => Array.from({ length: 6 }, (_, i) => ({ side, i, z: i * 1.1 - 2.75, id: `${side < 0 ? 'l' : 'r'}${i}`, lift: 0 })));
+  const at = (v: THREE.Vector3, x = 0, y = 0, z = 0): [number, number, number] => [v.x + x, v.y + y, v.z + z];
+  const joints: JointSpec[] = [
     { name: 'root', at: [0, 0, 0] },
     { name: 'mid', parent: 'root', at: [0, 2.0, 0] },
     { name: 'back', parent: 'mid', at: [0, 2.0, -2.4] },
     { name: 'front', parent: 'mid', at: [0, 2.0, 2.2] },
     { name: 'head', parent: 'front', at: [0, 2.15, 3.4] },
-  ]);
+    { name: 'jaw', parent: 'head', at: at(HEAD, 0, -0.1, -0.35) },
+  ];
+  for (const s of [-1, 1]) {
+    joints.push({ name: `ear${s}`, parent: 'head', at: at(HEAD, s * 0.86, 0.93, -0.12) });
+    joints.push({ name: `eye${s}`, parent: 'head', at: at(HEAD, s * 0.67, 0.36, 1.07) });
+    joints.push({ name: `mouse${s}`, parent: 'back', at: [s * 0.8, 2.98, -3.3] });
+  }
+  for (const l of legs) {
+    const hip: [number, number, number] = [l.side * 0.98, 1.22, l.z];
+    joints.push({ name: `hip${l.id}`, parent: l.z > 1.2 ? 'front' : l.z < -1.2 ? 'back' : 'mid', at: hip });
+    joints.push({ name: `knee${l.id}`, parent: `hip${l.id}`, at: [hip[0], hip[1] - 0.62, hip[2]] });
+    joints.push({ name: `paw${l.id}`, parent: `knee${l.id}`, at: [hip[0], hip[1] - 1.12, hip[2]] });
+  }
+  for (let i = 0; i < JOINTS; i++) joints.push({ name: `tail${i}`, parent: i ? `tail${i - 1}` : 'back', at: at(TAIL, 0, i * 0.5) });
+  const rig = new Rig(g, joints);
   const B = rig.bones;
-  const spineW = (p: THREE.Vector3) => {
+
+  // ----- how each piece bends -----
+  const spine: Weigh = (p) => {
     const front = band(p.z, 0.4, 2.6), back = 1 - band(p.z, -2.6, -0.4);
-    return { front, back, mid: Math.max(0, 1 - front - back) };
+    return [['front', front], ['back', back], ['mid', Math.max(0, 1 - front - back)]];
   };
-  const bodyGeo = new THREE.CapsuleGeometry(1.35, 6.0, 12, 40).rotateX(Math.PI / 2).translate(0, 2.0, 0);
-  const body = rig.skin(bodyGeo, bodyMat, spineW);
-  outline(body, ink, 1.6, 0.05);
-  const onBone = (bone: string, obj: THREE.Object3D, at: THREE.Vector3) => {
-    obj.position.copy(at).sub(new THREE.Vector3().setFromMatrixPosition(B[bone].matrixWorld));
-    B[bone].add(obj);
-    return obj;
+  // everything under the mouth's line opens with the jaw, less and less towards the back of the cheeks
+  const jaw: Weigh = (p) => {
+    const x = p.x - HEAD.x, y = p.y - HEAD.y, z = p.z - HEAD.z;
+    const th = Math.abs(Math.atan2(x, z));
+    const w = band(mouthLine(Math.min(th, MOUTH_TO)) - y, -0.012, 0.012 + Math.max(0, th - MOUTH_TO + 0.35) * 0.9) * (1 - band(th, 1.0, 1.75));
+    return [['jaw', w], ['head', 1 - w]];
   };
-
-  // ----- head -----
-  const head = new THREE.Group();
-  const headMesh = new THREE.Mesh(new THREE.SphereGeometry(1, 40, 28), charToon({ map: catbusHead(), rim: 0.45 }));
-  headMesh.scale.set(1.55, 1.4, 1.4);
-  head.add(headMesh);
-  outline(headMesh, ink, 1.6, 0.05);
-  const earMat = charToon({ map: catbusEar(), rim: 0.4 });
-  const ears: THREE.Object3D[] = [];
+  const pieces: Piece[] = [
+    { model: 'catbus_body', look: { ...COAT, seat: 0xc06a2c }, lights: WINDOW, at: [0, 0, 0], joint: spine },
+    { model: 'catbus_head', look: COAT, at: at(HEAD), joint: jaw },
+    { model: 'catbus_whiskers', look: COAT, at: at(HEAD), joint: 'head' },
+    { model: 'catbus_teeth', look: COAT, at: at(HEAD), joint: 'head' },
+    { model: 'catbus_teeth_low', look: COAT, at: at(HEAD), joint: 'jaw' },
+    { model: 'catbus_tail', look: COAT, at: at(TAIL), joint: (p) => {
+      const k = clamp((p.y - TAIL.y) / 0.5 - 0.5, 0, JOINTS - 1), i = Math.min(JOINTS - 2, Math.floor(k));
+      return [[`tail${i}`, 1 - (k - i)], [`tail${i + 1}`, k - i]];
+    } },
+  ];
   for (const s of [-1, 1]) {
-    const pivot = new THREE.Group();
-    const ear = new THREE.Mesh(new THREE.ConeGeometry(0.52, 1.0, 20), earMat);
-    ear.position.y = 0.4;
-    pivot.add(ear);
-    pivot.position.set(s * 0.85, 1.05, -0.12);
-    pivot.rotation.set(-0.1, 0, -s * 0.3);
-    head.add(pivot);
-    outline(ear, ink, 1.4, 0.04);
-    ears.push(pivot);
+    pieces.push({ model: 'catbus_ear', look: COAT, at: rigAt(joints, `ear${s}`), mirror: s < 0, joint: `ear${s}` });
+    pieces.push({ model: 'catbus_eye', look: {}, lights: EYE, at: rigAt(joints, `eye${s}`), turn: new THREE.Euler(-0.05, s * 0.3, 0), joint: `eye${s}` });
+    pieces.push({ model: 'catbus_mouse', look: COAT, lights: TAIL_LIGHT, at: rigAt(joints, `mouse${s}`), scale: 1.15, joint: `mouse${s}` });
   }
-  // glowing headlamp eyes in dark fur rims
-  const eyeMat = new THREE.MeshBasicMaterial({ map: catbusEye(), color: new THREE.Color(1.5, 1.5, 1.5) });
-  const rimMat = charToon({ color: 0x4a2a16, rim: 0 });
-  const eyes: THREE.Mesh[] = [];
-  for (const s of [-1, 1]) {
-    const rim = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16), rimMat);
-    rim.scale.set(0.58, 0.5, 0.26); rim.position.set(s * 0.7, 0.35, 1.22); rim.rotation.y = s * 0.25;
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16), eyeMat);
-    eye.scale.set(0.5, 0.42, 0.25); eye.position.set(s * 0.7, 0.35, 1.3); eye.rotation.y = s * 0.25;
-    head.add(rim, eye);
-    eyes.push(eye);
-  }
-  // whiskers: three long curved strands on each side of the muzzle
-  const whiskerMat = charToon({ color: 0x3a2a20, rim: 0 });
-  for (const s of [-1, 1]) for (let i = 0; i < 3; i++) {
-    const a = new THREE.Vector3(s * 0.7, -0.22 - i * 0.1, 1.15);
-    const curve = new THREE.QuadraticBezierCurve3(a, a.clone().add(new THREE.Vector3(s * 0.8, 0.1 - i * 0.05, 0.25)), a.clone().add(new THREE.Vector3(s * 1.7, -0.05 - i * 0.15 + 0.1, 0.1)));
-    head.add(new THREE.Mesh(taperedTube(curve, 0.025, 0.006, 12, 5), whiskerMat));
-  }
-  // the grin: a band of painted teeth lying on the head, wrapping round the front and curling up into the
-  // cheeks, so it can be seen from the side as the Catbus runs past
-  const MOUTH_Y = -0.43;
-  const grinGeo = new THREE.BufferGeometry();
-  {
-    const N = 48, TH = 1.45, RX = 1.55, RYZ = 1.4;
-    const pos: number[] = [], nrm: number[] = [], uv: number[] = [], idx: number[] = [];
-    for (let i = 0; i <= N; i++) {
-      const k = (i / N) * 2 - 1;
-      const th = k * TH;
-      const mid = MOUTH_Y + 0.28 * k * k;
-      const h = 0.25 * (1 - 0.5 * k * k);
-      for (const [j, y] of [[0, mid - h], [1, mid + h]]) {
-        // a point just outside the head's ellipsoid at this height and angle, and the surface normal there
-        const sc = Math.sqrt(Math.max(0, 1 - (y / RYZ) ** 2)) * 1.015;
-        const x = RX * sc * Math.sin(th), z = RYZ * sc * Math.cos(th);
-        const n = new THREE.Vector3(x / RX ** 2, y / RYZ ** 2, z / RYZ ** 2).normalize();
-        pos.push(x, y - MOUTH_Y, z); nrm.push(n.x, n.y, n.z); uv.push(i / N, j);
-      }
-      if (i < N) { const a = i * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
-    }
-    grinGeo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    grinGeo.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
-    grinGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-    grinGeo.setIndex(idx);
-  }
-  const teeth = canvasTexture(512, 64, (c, w, h) => {
-    c.fillStyle = '#2e1418'; c.fillRect(0, 0, w, h);
-    c.fillStyle = '#f4efe2'; c.fillRect(10, 13, w - 20, h - 26);
-    c.fillStyle = 'rgba(120,100,90,0.55)'; c.fillRect(10, h / 2 - 1, w - 20, 2);
-    for (let x = 10 + 21; x < w - 10; x += 21) c.fillRect(x, 13, 2, h - 26);
-    c.fillStyle = 'rgba(255,255,255,0.35)'; c.fillRect(10, 13, w - 20, 5);
-  });
-  const grin = new THREE.Mesh(grinGeo, charToon({ map: teeth, emissive: 0x1a1414, rim: 0.1 }));
-  grin.position.y = MOUTH_Y;
-  grin.visible = false;
-  head.add(grin);
-  onBone('head', head, new THREE.Vector3(0, 2.15, 3.55));
+  for (const l of legs) pieces.push({ model: 'catbus_leg', look: COAT, at: rigAt(joints, `hip${l.id}`), joint: (p) => {
+    const y = p.y - 1.22, knee = 1 - band(y, -0.74, -0.5), paw = 1 - band(y, -1.08, -0.96);
+    return [[`hip${l.id}`, 1 - knee], [`knee${l.id}`, knee * (1 - paw)], [`paw${l.id}`, knee * paw]];
+  } });
+  skinModels(rig, pieces, { rim: 0.4, self: 0.08, lamp });
 
-  // destination board on top
+  // ----- the destination board on top -----
   const signTex = canvasTexture(256, 96, (c, w, h) => {
     c.fillStyle = '#f4efe4'; c.fillRect(0, 0, w, h);
-    c.strokeStyle = '#8a6a4a'; c.lineWidth = 6; c.strokeRect(3, 3, w - 6, h - 6);
     c.fillStyle = '#1f2a4a'; c.font = 'bold 60px serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('めい', w / 2, h / 2 + 4);
   });
   const sign = new THREE.Group();
-  sign.add(new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.45, 0.5), charToon({ color: 0x4a3526, rim: 0.1 })));
+  for (const part of modelParts('catbus_sign', COAT)) sign.add(new THREE.Mesh(part.geometry, part.material));
   const face = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 0.4), new THREE.MeshBasicMaterial({ map: signTex, color: new THREE.Color(1.15, 1.12, 1.05) }));
   face.position.z = 0.26;
   sign.add(face);
-  onBone('front', sign, new THREE.Vector3(0, 3.55, 2.2));
+  sign.position.set(0, 3.6 - 2.0, 0);
+  B.front.add(sign);
 
-  // ----- legs: six pairs, each a thigh, a shin and a round paw, stepping in a wave down the body -----
-  const legMat = charToon({ map: catbusBands(5, 3), rim: 0.4 });
-  const pawMat = charToon({ map: sphereFur(0xf0d7a8, 13, { w: 128 }).texture(), rim: 0.3 });
-  const thighGeo = limbGeometry(0.21, 0.15, 0.62, 12, 6), shinGeo = limbGeometry(0.15, 0.12, 0.56, 12, 6);
-  const legs: Array<{ hip: THREE.Group; knee: THREE.Group; paw: THREE.Mesh; i: number; side: number; lift: number }> = [];
-  for (const side of [-1, 1]) for (let i = 0; i < 6; i++) {
-    const z = i * 1.1 - 2.75;
-    const hip = new THREE.Group();
-    const thigh = new THREE.Mesh(thighGeo, legMat);
-    hip.add(thigh);
-    const knee = new THREE.Group(); knee.position.y = -0.62;
-    knee.add(new THREE.Mesh(shinGeo, legMat));
-    const paw = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 10), pawMat);
-    paw.scale.set(0.2, 0.12, 0.26); paw.position.set(0, -0.6, 0.06);
-    knee.add(paw);
-    hip.add(knee);
-    hip.rotation.z = side * 0.12;
-    const bone = z > 1.2 ? 'front' : z < -1.2 ? 'back' : 'mid';
-    onBone(bone, hip, new THREE.Vector3(side * 0.98, 1.25, z));
-    outline(thigh, ink, 1.3, 0.035);
-    legs.push({ hip, knee, paw, i, side, lift: 0 });
-  }
-  // ----- tail: a chain of striped segments that sways, with a fluffy tip -----
-  const tailMat = charToon({ map: catbusBands(6, 2), rim: 0.4 });
-  const tailSegs: THREE.Group[] = [];
-  let parent: THREE.Object3D = B.back;
-  for (let i = 0; i < 6; i++) {
-    const seg = new THREE.Group();
-    const r0 = 0.24 - i * 0.025;
-    const m = new THREE.Mesh(limbGeometry(r0, r0 - 0.025, 0.5, 10, 4), tailMat);
-    m.rotation.x = Math.PI; // grow along +y from the joint
-    seg.add(m);
-    if (i === 0) { onBone('back', seg, new THREE.Vector3(0, 2.6, -3.7)); seg.rotation.x = -0.75; }
-    else { seg.position.y = 0.5; parent.add(seg); }
-    parent = seg; tailSegs.push(seg);
-  }
-  const tuft = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12), charToon({ map: sphereFur(ORANGE, 14, { w: 128 }).texture(), rim: 0.4 }));
-  tuft.scale.set(0.22, 0.32, 0.22); tuft.position.y = 0.6;
-  parent.add(tuft);
-  // tail-light mice: little round mice with glowing red eyes, riding at the back
-  const mouseFur = charToon({ map: sphereFur(0x9a9a9a, 12, { w: 256 }).texture(), rim: 0.4 });
-  const mice: Array<{ m: THREE.Group; y: number }> = [];
-  for (const s of [-1, 1]) {
-    const mouse = new THREE.Group();
-    const mb = new THREE.Mesh(new THREE.SphereGeometry(1, 14, 10), mouseFur);
-    mb.scale.set(0.24, 0.22, 0.3);
-    mouse.add(mb);
-    for (const e of [-1, 1]) {
-      const ear = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 8), charToon({ color: 0xd8a0a0, rim: 0.2 }));
-      ear.scale.z = 0.4; ear.position.set(e * 0.12, 0.2, -0.05);
-      mouse.add(ear);
-      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 6), glow(0xff5a4a, 2.4));
-      eye.position.set(e * 0.08, 0.06, -0.27);
-      mouse.add(eye);
-    }
-    onBone('back', mouse, new THREE.Vector3(s * 0.85, 2.75, -3.45));
-    mice.push({ m: mouse, y: mouse.position.y });
-  }
+  for (const l of legs) B[`hip${l.id}`].rotation.z = l.side * 0.12;
+  const ears = [B['ear-1'], B.ear1], eyes = [B['eye-1'], B.eye1];
+  const tailSegs = Array.from({ length: JOINTS }, (_, i) => B[`tail${i}`]);
+  const mice = [B['mouse-1'], B.mouse1].map((m) => ({ m, y: m.position.y }));
 
   // ----- animation -----
   const sp = {
@@ -280,9 +199,9 @@ export function makeCatbus(): Catbus {
         const amp = Math.min(1.1, move);
         const hx = lerp(restHip, hip * amp, a) - l.lift * 0.25;
         const kx = lerp(restKnee, lerp(0.18, knee, amp), a) + l.lift * 0.9;
-        l.hip.rotation.x = hx;
-        l.knee.rotation.x = kx;
-        l.paw.rotation.x = -(hx + kx) * (1 - l.lift) + curl * a + l.lift * 0.5;
+        B[`hip${l.id}`].rotation.x = hx;
+        B[`knee${l.id}`].rotation.x = kx;
+        B[`paw${l.id}`].rotation.x = -(hx + kx) * (1 - l.lift) + curl * a + l.lift * 0.5;
       }
 
       // ---- body: it rides up twice a step, rolls with each pair of steps, and a slow wave runs down the spine ----
@@ -325,7 +244,7 @@ export function makeCatbus(): Catbus {
       blinkIn -= dt; blinkSince += dt;
       if (blinkIn <= 0) { blinkIn = 2.5 + rand() * 4; blinkSince = 0; }
       const shut = envelope(blinkSince, 0, 0.06, 0.1, 0.2);
-      for (const e of eyes) { e.scale.y = 0.42 * (1 - 0.88 * shut) * (1 + 0.12 * open); e.scale.x = 0.5 * (1 + 0.08 * open); }
+      for (const e of eyes) { e.scale.y = (1 - 0.88 * shut) * (1 + 0.1 * open); e.scale.x = 1 + 0.06 * open; }
 
       // ---- tail: streams out behind when running and curls lazily when waiting, and swings after the body ----
       const tx = sp.tailX.update(clamp(accel * 0.02, -0.5, 0.35), dt);
@@ -339,10 +258,12 @@ export function makeCatbus(): Catbus {
       });
       mice.forEach((m, i) => { m.m.position.y = m.y + Math.abs(Math.sin(gait + i)) * 0.05 * m1; });
 
-      // ---- the grin spreads out from the middle of the face with a little overshoot, holds, and shrinks back ----
-      grin.visible = open > 0.01;
-      grin.scale.set(open, 0.5 + 0.5 * Math.min(1, open), 1);
+      // ---- the grin: the jaw drops with a little overshoot, holds, and shuts again ----
+      B.jaw.rotation.x = open * 0.24;
     },
   };
   return ch;
 }
+
+/** Where a joint is at rest, in the Catbus's own space. */
+const rigAt = (joints: JointSpec[], name: string) => joints.find((j) => j.name === name)!.at;
