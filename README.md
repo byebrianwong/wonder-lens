@@ -74,8 +74,9 @@ Safety checks, all on the server (`server/moderate.ts`):
 
 - Names: 1 to 16 letters, numbers, spaces or `. - _ '`, then a word filter (the `obscenity` package), then Claude.
 - Photos: must be small JPEGs. Claude checks that each one looks like a frame from the game and is fit for anyone
-  to see. Approved photos appear at once. Rejected photos are deleted straight away. If the check is not set up or
-  fails, the photo stays hidden until you approve it on `/admin.html`.
+  to see, and that its caption reads like something from the game. Approved photos appear at once. Rejected photos
+  are deleted straight away. If the check is not set up or fails, the photo stays hidden until you approve it on
+  `/admin.html`.
 - At most 12 saves per IP address per hour, and scores above what a world allows are refused (`server/worlds.ts`).
 - At most 100 Claude checks a day across all players (`CLAUDE_DAILY_LIMIT` changes it). After that, names get only
   the word filter and photos wait for review, so a flood of saves cannot run up the API bill.
