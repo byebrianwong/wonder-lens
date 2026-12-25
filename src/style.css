@@ -285,8 +285,7 @@ kbd { display: inline-block; font-family: var(--sans); font-size: 0.72em; paddin
   .hud.touch .card-bonus span { padding: 1px 6px; font-size: 0.62rem; }
   .hud.touch .cards .card:not(:last-child) { display: none; }
   .hud.touch .toasts { left: var(--edge-l); top: calc(var(--pad) + 44px); transform: none; align-items: flex-start; gap: 5px; z-index: 1; width: max-content; max-width: calc(50vw - var(--reticle) / 2 - var(--edge-l) - 14px); }
-  /* display and background: the request toast also matches the loading card's .request rule, which would split it in two columns */
-  .hud.touch .toast { display: block; background: rgba(10,12,18,0.55); padding: 5px 11px; border-radius: 14px; font-size: 0.74rem; line-height: 1.25; }
+  .hud.touch .toast { padding: 5px 11px; border-radius: 14px; font-size: 0.74rem; line-height: 1.25; }
 }
 /* a small phone, or one with the browser's bars showing: no height for the tools above the shutter, so they go beside it */
 @media (max-height: 330px) and (orientation: landscape) {
