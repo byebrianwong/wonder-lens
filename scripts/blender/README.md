@@ -19,7 +19,7 @@ and land pieces are generic; none copies a film's prop.
 | `aburaya` | the bathhouse: tiled roofs, timber and balconies, the entrance porch, a stone lantern, tubs | Catbus to Anywhere |
 | `land` | boulders with and without snow, slab, crag, saguaros, barrel cactus, log | Zubrowka |
 
-The first four kits are 155 to 220 KB to download, `castle` and `totoro` 320 to 380 KB `catbus` about 590 KB, `spirits`, `robot` and `haku` 110 to 125 KB, `howl` about 330 KB and `aburaya` about 400 KB, and a world only loads the kits it names.
+The first three kits and `land` are 155 to 220 KB to download, `castle` and `totoro` 320 to 380 KB, `catbus` about 590 KB, `spirits`, `robot` and `haku` 110 to 125 KB, `howl` about 330 KB and `aburaya` about 400 KB, and a world only loads the kits it names.
 
 ## Building
 
