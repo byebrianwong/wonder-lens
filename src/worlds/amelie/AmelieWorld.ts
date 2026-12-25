@@ -129,8 +129,8 @@ function build(ctx: WorldContext): BuiltWorld {
     { u: K(-452), skyTop: 0x4a6a6a, skyMid: 0xe89a70, skyBottom: 0xffc080, fog: 0x3a1a14, fogDensity: 0.006, sunDir: [0.05, 0.16, -1], sunColor: 0xff9a60, sunIntensity: 1.5, hemiSky: 0xe8c0a0, hemiGround: 0x7a3a24, hemiIntensity: 1.2, exposure: 1.06, bloom: 0.62, saturation: 1.15, tint: 0xfff0e0, sunGlow: 1.0, sunSize: 0.04, horizonHeight: 0.1, ao: 0.8, fineGrain: 1 },
     { u: K(-522), skyTop: 0x4a6a6a, skyMid: 0xe89a70, skyBottom: 0xffc080, fog: 0x3a1a14, fogDensity: 0.006, sunDir: [0.05, 0.16, -1], sunColor: 0xff9a60, sunIntensity: 1.5, hemiSky: 0xe8c0a0, hemiGround: 0x7a3a24, hemiIntensity: 1.2, exposure: 1.06, bloom: 0.62, saturation: 1.15, tint: 0xfff0e0, sunGlow: 1.0, sunSize: 0.04, horizonHeight: 0.1, ao: 0.8, fineGrain: 1 },
     // the flight over the roofs at sunset
-    { u: K(-540), skyTop: 0x4a6a72, skyMid: 0xf0a878, skyBottom: 0xffc890, fog: 0xe8a880, fogDensity: 0.0026, sunDir: [0.45, 0.1, -0.88], sunColor: 0xffa868, sunIntensity: 2.0, hemiSky: 0xa8b8b0, hemiGround: 0x5a4a3a, hemiIntensity: 0.95, exposure: 1.0, bloom: 0.62, saturation: 1.15, tint: 0xfff0e0, sunGlow: 1.1, sunSize: 0.045, horizonHeight: 0.1, cloudShadow: 0.2, ao: 0.5, fineGrain: 1 },
-    { u: K(-700), skyTop: 0x3a5a6a, skyMid: 0xe8987a, skyBottom: 0xffb880, fog: 0xd8987a, fogDensity: 0.0026, sunDir: [0.4, 0.06, -0.92], sunColor: 0xff9058, sunIntensity: 1.8, hemiSky: 0x98a8a8, hemiGround: 0x4a3a3a, hemiIntensity: 0.95, exposure: 1.0, bloom: 0.64, saturation: 1.15, tint: 0xfff0e0, sunGlow: 1.2, sunSize: 0.05, horizonHeight: 0.1, cloudShadow: 0.15, ao: 0.5, fineGrain: 1 },
+    { u: K(-540), skyTop: 0x4a6a72, skyMid: 0xf0a878, skyBottom: 0xffc890, fog: 0xe8a880, fogDensity: 0.0026, sunDir: [0.45, 0.1, -0.88], sunColor: 0xffa868, sunIntensity: 2.0, hemiSky: 0xb8b4cc, hemiGround: 0x8a6a58, hemiIntensity: 1.7, exposure: 1.0, bloom: 0.62, saturation: 1.15, tint: 0xfff0e0, sunGlow: 1.1, sunSize: 0.008, horizonHeight: 0.1, cloudShadow: 0.2, ao: 0.5, fineGrain: 1 },
+    { u: K(-700), skyTop: 0x3a5a6a, skyMid: 0xe8987a, skyBottom: 0xffb880, fog: 0xd8987a, fogDensity: 0.0026, sunDir: [0.4, 0.06, -0.92], sunColor: 0xff9058, sunIntensity: 1.8, hemiSky: 0xacaac6, hemiGround: 0x7e6058, hemiIntensity: 1.7, exposure: 1.0, bloom: 0.64, saturation: 1.15, tint: 0xfff0e0, sunGlow: 1.2, sunSize: 0.008, horizonHeight: 0.1, cloudShadow: 0.15, ao: 0.5, fineGrain: 1 },
     // landing at the Sacré-Cœur as the light goes blue
     { u: K(-812), skyTop: 0x1e3a4a, skyMid: 0x4a6a7a, skyBottom: 0xe8906a, fog: 0x5a6a70, fogDensity: 0.0032, sunDir: [0.3, 0.02, -0.95], sunColor: 0xff8a60, sunIntensity: 0.9, hemiSky: 0x7a9aa0, hemiGround: 0x3a2a24, hemiIntensity: 1.0, exposure: 1.02, bloom: 0.66, saturation: 1.12, tint: 0xf4f0e0, stars: 0.15, moon: 0.2, sunGlow: 0.8, sunSize: 0.03, horizonHeight: 0.1, ao: 0.65, fineGrain: 1 },
     // down the steps at blue hour
@@ -291,7 +291,7 @@ export const AmelieWorld: WorldDef = {
   accent: '#e0563c',
   accent2: '#2f5d3f',
   fov: 68,
-  models: ['furniture', 'cafe', 'room', 'home', 'street'],
+  models: ['furniture', 'cafe', 'room', 'home', 'street', 'roofs'],
   bakes: ['cafe', 'bedroom'],
   build,
 };

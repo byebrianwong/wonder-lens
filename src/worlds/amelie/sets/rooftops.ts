@@ -1,15 +1,18 @@
 import * as THREE from 'three';
-import { box, buildTerrain, instanced, mesh, type Placement } from '../../../engine/Builders';
+import { box, buildTerrain, mesh, type Placement } from '../../../engine/Builders';
+import { DetailField } from '../../../engine/Detail';
 import { fluffyForest } from '../../../engine/Foliage';
+import { modelParts, placeModel, type Look } from '../../../engine/Models';
 import { charToon, Painter } from '../../../engine/Paint';
 import { Rng, TAU, clamp, fbm, lerp, smoothstep } from '../../../engine/math';
 import { SETS, Y } from '../layout';
 import { boxProxy, optimize, type BuiltSet, type SetContext } from '../common';
-import { BAY, GROUND, STOREY, brickMat, chimneyStacks, parisBuilding, streetPalette, facadeMaterial, plasterMat, zincMat, tiled, mansardRoof } from '../buildings';
+import { BAY, GROUND, STOREY, brickMat, parisBuilding, streetPalette, facadeMaterial, plasterMat, tiled, mansardRoof, type RoofPieces } from '../buildings';
 import { buildSkyClouds } from '../clouds';
 import { eiffelTower, sacreCoeur } from '../landmarks';
-import { toonE } from '../props';
-import { css } from '../textures';
+import { parisLamps, toonE } from '../props';
+import { brick } from '../textures';
+import { cityGround, partyWall, sunsetZinc, wallAd } from './roofscape';
 
 /*
  * The flight: out of Amélie's window and over the zinc roofs at sunset, skimming chimney pots, past the old
@@ -90,9 +93,11 @@ export function buildRooftops(ctx: SetContext): Rooftops {
   g.add(arch, decor, live);
 
   // ---------- ground: a dark city floor and the green Butte ----------
-  const cityFloor = mesh(new THREE.PlaneGeometry(900, 520), toonE(0x3a3430, 0.05), 0, CITY_Y - 0.05, -640);
+  const cityFloor = mesh(new THREE.PlaneGeometry(1200, 1200), toonE(0x5a4c48, 0.08), 0, CITY_Y - 0.2, -700);
   cityFloor.rotation.x = -Math.PI / 2; arch.add(cityFloor);
-  const grass = new THREE.Color(0x5a7a34), grass2 = new THREE.Color(0x7a9a44), path = new THREE.Color(0xb8a888), dirt = new THREE.Color(0x6a5a3a);
+  const streets = cityGround(CITY_Y + 0.03); streets.receiveShadow = true; arch.add(streets);
+  const zinc = sunsetZinc();
+  const grass = new THREE.Color(0x7c9450), grass2 = new THREE.Color(0xa6ae66), path = new THREE.Color(0xb8a888), dirt = new THREE.Color(0x6a5a3a);
   const terrain = buildTerrain({
     xMin: -170, xMax: 120, zMin: -930, zMax: -660, res: 3, chunk: 150,
     height: butteHeight,
@@ -112,7 +117,17 @@ export function buildRooftops(ctx: SetContext): Rooftops {
 
   // ---------- the city: blocks of Haussmann buildings, kept clear of the flight path ----------
   const pal = streetPalette(rng, { lit: 0.3, glass: 'day', litStrength: 0.9 });
-  const chimneys: Placement[] = [];
+  // roof pieces of every building, and which end of each stands bare against the next house
+  let bareEnd = 1;
+  const pieces: RoofPieces = {
+    zinc, tiles: new THREE.MeshLambertMaterial({ map: brick(0xd08860, 91) }), dormers: [], dormersLit: [], skylights: [], stacks: [], smallStacks: [], vents: [], rng: new Rng(4321),
+    walls: ({ facade, side }) => {
+      const bare = bareWalls.get(side) ?? side;
+      return { back: facade, left: bareEnd < 0 ? bare : facade, right: bareEnd > 0 ? bare : facade };
+    },
+  };
+  const bareWalls = new Map(pal.walls.map((w, i) => [pal.sides[i], partyWall(w, 300 + i)]));
+  const ads: Array<{ x: number; y: number; z: number; yaw: number; d: number }> = [];
   const antennas: Placement[] = [];
   const pathClear = (x: number, z: number, halfSize: number, top: number) => {
     // the flight path's height where it passes nearest, and how far it passes from this spot
@@ -128,22 +143,33 @@ export function buildRooftops(ctx: SetContext): Rooftops {
   const tryBuilding = (x: number, z: number, yaw: number, opts: { village?: boolean; bays?: number; storeysMax?: number } = {}) => {
     const base = opts.village ? butteHeight(x, z) : CITY_Y;
     const bays = opts.bays ?? rng.int(3, 5);
-    const w = bays * BAY, d = rng.range(10, 14);
+    const w = bays * BAY, d = Math.round(rng.range(10, 14) / BAY) * BAY;
     const r = Math.hypot(w, d) / 2;
     if (placed.some((p) => Math.hypot(p.x - x, p.z - z) < p.r + r - 1)) return false;
     let storeys = opts.village ? rng.int(1, 3) : rng.int(4, opts.storeysMax ?? 6);
     while (storeys >= 1 && !pathClear(x, z, r, base + GROUND + storeys * STOREY + 5.5)) storeys--;
     if (storeys < 1) return false;
     const wi = pal.pick();
+    // show the bare end to the rider now and then, for the painted advertisements
+    bareEnd = Math.sin(yaw) > 0 ? -1 : 1;
+    if (rng.chance(0.4)) bareEnd = -bareEnd;
     const b = parisBuilding({
       bays, storeys, depth: d, facade: pal.facades[wi], side: pal.sides[wi], ground: { kind: 'door', mat: rng.pick(pal.doors) },
       balconies: opts.village ? [] : [1, Math.max(1, storeys - 1)], flowers: opts.village ? 0.4 : 0.15, rng, roof: opts.village && rng.chance(0.6) ? 'gable' : 'mansard',
-      chimneys, place: { x, y: base, z, yaw }, footing: opts.village ? 12 : 2.5,
+      pieces, place: { x, y: base, z, yaw }, footing: opts.village ? 12 : 2.5,
     });
     b.position.set(x, base, z); b.rotation.y = yaw;
     arch.add(b);
     proxyOf.push(b);
     placed.push({ x, z, r });
+    {
+      // a painted advertisement high on a bare end that faces the rider
+      const nz = -Math.sin(yaw) * bareEnd, lat = Math.abs(x - road.at(z).x);
+      if (!opts.village && storeys >= 4 && nz > 0.6 && lat < 75) {
+        const c = Math.cos(yaw), s = Math.sin(yaw), lx = bareEnd * (w / 2 + 0.05), lz = -d / 2;
+        ads.push({ x: x + c * lx + s * lz, y: base + GROUND + (storeys - 1.3) * STOREY, z: z - s * lx + c * lz, yaw: yaw + (bareEnd * Math.PI) / 2, d });
+      }
+    }
     if (!opts.village && rng.chance(0.5)) antennas.push({ x: x + rng.range(-w / 3, w / 3), y: base + GROUND + storeys * STOREY + 3.8, z: z - d / 2 + rng.range(-1, 1), scale: rng.range(0.8, 1.3), rot: rng.range(0, TAU) });
     return true;
   };
@@ -156,7 +182,7 @@ export function buildRooftops(ctx: SetContext): Rooftops {
     const H = BUTTE.top + 12 - CITY_Y;
     const home = tiled(30, H, 40, [plasterMat(wall), plasterMat(wall), plasterMat(wall), plasterMat(wall), plasterMat(wall), front], BAY * 3, STOREY * 2, 0, CITY_Y + H / 2, homeZ + 20);
     arch.add(home); proxyOf.push(home);
-    const roof = mesh(mansardRoof(30.4, 40.4, 3.6, 1.6), zincMat(), 0, CITY_Y + H, homeZ + 20); arch.add(roof);
+    const roof = mesh(mansardRoof(30.4, 40.4, 3.6, 1.6), zinc, 0, CITY_Y + H, homeZ + 20); arch.add(roof);
     // the open window seen from outside: a warm red glow behind it
     const glowWin = mesh(new THREE.PlaneGeometry(6.8, 8.4), new THREE.MeshBasicMaterial({ color: new THREE.Color(0xe86a40).multiplyScalar(0.9) }), 0, Y.bedroom + 4.2, homeZ - 0.05);
     glowWin.rotation.y = Math.PI; decor.add(glowWin);
@@ -173,13 +199,16 @@ export function buildRooftops(ctx: SetContext): Rooftops {
     const bx = dp.x + dp.rx * 13.5, bzz = dp.z + dp.rz * 13.5;
     const wall = 0xe6c8a0;
     const fm = facadeMaterial({ wall, shutters: 0x6a4a2a, bays: 3, storeys: 2, lit: 0.6, flowers: 0.3, glass: 'day', seed: 170 }, 0.9);
-    const H = dp.y - 1.6 - CITY_Y;
-    const lower = tiled(12, H, 12, [plasterMat(wall), plasterMat(wall), plasterMat(wall), plasterMat(wall), fm, plasterMat(wall)], BAY * 3, STOREY * 2, bx, CITY_Y + H / 2, bzz);
+    const H = dp.y - 1.6 - CITY_Y, bare = partyWall(wall, 320);
+    const lower = tiled(12, H, 12, [bare, bare, bare, bare, fm, bare], BAY * 3, STOREY * 2, bx, CITY_Y + H / 2, bzz);
     lower.rotation.y = dufYaw; arch.add(lower); proxyOf.push(lower);
     // the painter's room on top, seen through one big open window beside the path
     const room = new THREE.Group(); room.position.set(bx, dp.y - 1.6, bzz); room.rotation.y = dufYaw; arch.add(room);
     const rm = new THREE.MeshLambertMaterial({ color: 0xd8b078, emissive: 0x4a2810, side: THREE.DoubleSide });
     room.add(box(12, 0.3, 12, rm, 0, 0, 0), box(12, 0.3, 12, rm, 0, 6.2, 0), box(0.3, 6.2, 12, rm, -6, 3.1, 0), box(0.3, 6.2, 12, rm, 6, 3.1, 0), box(12, 6.2, 0.3, rm, 0, 3.1, -6));
+    // the outside of its end and back walls, and a cornice where it stands on the house
+    for (const s of [-1, 1]) room.add(tiled(0.1, 6.5, 12.3, bare, BAY * 3, STOREY * 2, s * 6.2, 3.1, 0));
+    room.add(tiled(12.4, 6.5, 0.1, bare, BAY * 3, STOREY * 2, 0, 3.1, -6.2), box(12.9, 0.35, 12.9, toonE(0xf2e6cc, 0.06), 0, -0.05, 0));
     // the front wall round the window
     const fw = plasterMat(wall);
     for (const s of [-1, 1]) room.add(tiled(4, 6.2, 0.5, fw, 4, 4, s * 4, 3.1, 6));
@@ -202,7 +231,7 @@ export function buildRooftops(ctx: SetContext): Rooftops {
       if (Math.abs(x) > 5) pm.rotation.y = -Math.sign(x) * Math.PI / 2;
       room.add(pm);
     }
-    room.add(mesh(mansardRoof(12.6, 12.6, 3.2, 1.4), zincMat(), 0, 6.3, 0));
+    room.add(mesh(mansardRoof(12.6, 12.6, 3.2, 1.4), zinc, 0, 6.3, 0));
     room.add(mesh(new THREE.SphereGeometry(0.3, 10, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffd890).multiplyScalar(1.8) }), -1, 5.4, 1));
     placed.push({ x: bx, z: bzz, r: 10 });
     room.updateMatrixWorld(true);
@@ -236,15 +265,59 @@ export function buildRooftops(ctx: SetContext): Rooftops {
       tryBuilding(x, z, yaw, { village: true, bays: rng.int(2, 3) });
     } else if (pathClear(x, z, 4, y + 9)) trees.push({ x, y: y - 0.2, z, scale: rng.range(1.1, 1.8), rot: rng.range(0, TAU) });
   }
-  decor.add(fluffyForest({ shape: 'round', trunk: 0x4a3a2a, leaves: [0x3f6a2a, 0x4a7a32, 0x5a8a3a, 0x355e26] }, trees, rng, { castShadow: true, variants: 3 }));
-  decor.add(chimneyStacks(chimneys));
+  decor.add(fluffyForest({ shape: 'round', trunk: 0x4a3a2a, leaves: [0x64863c, 0x718f40, 0x829a4a, 0x587a36] }, trees, rng, { castShadow: true, variants: 3 }));
+  // ---------- everything that stands on the roofs ----------
   {
-    // television aerials on many roofs
-    const mast = new THREE.CylinderGeometry(0.04, 0.05, 3.6, 4); mast.translate(0, 1.8, 0);
-    const bar = new THREE.BoxGeometry(2.2, 0.05, 0.05); bar.translate(0, 3.2, 0);
-    const bar2 = new THREE.BoxGeometry(1.4, 0.05, 0.05); bar2.translate(0, 2.6, 0);
-    const am = toonE(0x2a2a2a, 0.05);
-    decor.add(instanced(mast, am, antennas), instanced(bar, am, antennas), instanced(bar2, am, antennas));
+    const far = { receiveShadow: true, castShadow: true };
+    const wallTints = [0xffffff, 0xf0d8c8, 0xd8ccc0, 0xfff0d8].map((t) => new THREE.Color(t));
+    pieces.stacks.forEach((p, i) => { p.tint = wallTints[i % 4]; });
+    const clay = { pot: 0xc87048, metal: 0x7a8688, brick: 0xa85a3c, cap: 0xf0e4cc };
+    decor.add(placeModel('chimney_wall', { wall: 0xdcc4a0, ...clay }, pieces.stacks, { ...far, ranges: [15, 36] }));
+    decor.add(placeModel('chimney_small', clay, pieces.smallStacks, { ...far, ranges: [40] }));
+    const dormer = { zinc: 0x9ca4a0, frame: 0xf6ead2, iron: 0x24282a };
+    const pane = new THREE.MeshStandardMaterial({ color: 0x3c4a54, roughness: 0.12, metalness: 0.6, envMap: zinc.envMap, envMapIntensity: 1.1 });
+    const lit = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffc878).multiplyScalar(1.15) });
+    decor.add(placeModel('dormer', { ...dormer, glass: pane }, pieces.dormers, { ...far, ranges: [13, 32] }));
+    decor.add(placeModel('dormer', { ...dormer, glass: lit }, pieces.dormersLit, { ...far, ranges: [13, 32] }));
+    const sky: Look = { zinc: 0x8a9aa2, glass: pane };
+    decor.add(new DetailField([modelParts('skylight', sky), modelParts('skylight', sky, { far: 1 })], pieces.skylights, { ranges: [25], castShadow: false }));
+    decor.add(placeModel('roof_vents', { metal: 0x8e9a9e }, pieces.vents, { ranges: [25], castShadow: true }));
+    decor.add(placeModel('aerial', { metal: 0x3a3c40 }, antennas, { ranges: [30], castShadow: false }));
+    // terraces on flat tops near the path
+    const near = pieces.vents.filter((p) => { const r = road.at(p.z); return Math.abs(p.x - r.x) < 30 && p.y < r.y - 3 && p.z > -720; });
+    const spots = near.filter((_, i) => i % 2 === 0).slice(0, 7);
+    decor.add(placeModel('terrace', { wood: 0x9a6a44, iron: 0x24282a, paint: 0x2f6a58, pot: 0xc06a44, leaf: 0x4e8240, bloom: 0xe0343c }, spots.map((p) => ({ ...p, scale: 1, rot: p.rot })), { ranges: [30], castShadow: true, receiveShadow: true }));
+  }
+  // painted advertisements, faded by the weather
+  for (const [k, art] of [wallAd('chocolat'), wallAd('savon'), wallAd('cafe')].entries()) {
+    for (const a of ads.filter((_, i) => i % 3 === k)) {
+      const m = mesh(new THREE.PlaneGeometry(Math.min(7.2, a.d - 2.5), 8), art, a.x, a.y, a.z);
+      m.rotation.y = a.yaw; decor.add(m);
+    }
+  }
+  // ---------- the streets below: lamps, parked cars and trees along the kerbs ----------
+  {
+    const lamps: Placement[] = [], cars: Placement[] = [], planes: Placement[] = [];
+    const paints = [0xb8342c, 0xe8dcc4, 0x3a5a78, 0x4a6a4c, 0x8a8e90, 0xd8a83a, 0x2c3036].map((c) => new THREE.Color(c));
+    const own = new Rng(555);
+    const clear = (x: number, z: number, r: number) => butteHeight(x, z) < CITY_Y + 0.2 && !placed.some((p) => Math.hypot(p.x - x, p.z - z) < p.r + r - 1);
+    const along = (x: number, z: number, rot: number, k: number) => {
+      const y = CITY_Y + 0.05;
+      if (k % 3 === 0) { if (clear(x, z, 1)) lamps.push({ x, y, z, rot, scale: 1.25 }); }
+      else if (k % 3 === 1 && Math.abs(x) < 80) { if (clear(x, z, 3)) planes.push({ x, y, z, rot: own.range(0, TAU), scale: own.range(0.8, 1.05) }); }
+    };
+    const park = (x: number, z: number, rot: number) => { if (own.chance(0.6) && clear(x, z, 1.5)) cars.push({ x, y: CITY_Y + 0.05, z, rot: rot + (own.chance(0.5) ? Math.PI : 0), scale: 1.15, tint: own.pick(paints) }); };
+    for (const sx of [-139, -71, -3, 65, 133]) for (const e of [-1, 1]) {
+      for (let k = 0, z = -548; z > -745; z -= 7, k++) along(sx + e * 6, z, (e * Math.PI) / 2, k);
+      for (let z = -548; z > -745; z -= 6) park(sx + e * 3.6, z, 0);
+    }
+    for (const sz of [-604, -679]) for (const e of [-1, 1]) {
+      for (let k = 0, x = -140; x < 140; x += 7, k++) along(x, sz + e * 5.5, e > 0 ? Math.PI : 0, k);
+      for (let x = -140; x < 140; x += 6) park(x, sz + e * 3.2, Math.PI / 2);
+    }
+    decor.add(parisLamps(lamps));
+    decor.add(placeModel('car', { paint: 0xffffff, glass: 0x5a6a72, metal: 0xd0d4d8, dark: 0x3a3a3c }, cars, { ranges: [30], castShadow: true }));
+    decor.add(fluffyForest({ shape: 'round', trunk: 0x4a3a2a, leaves: [0x6a8a3a, 0x7a9040, 0x5a7e36] }, planes, rng, { castShadow: true, variants: 2 }));
   }
   // laundry lines strung over the roof terraces near the path
   {
@@ -254,6 +327,7 @@ export function buildRooftops(ctx: SetContext): Rooftops {
       const line = mesh(new THREE.PlaneGeometry(len, len * 0.25), lt, p.x, r.y - 3.4, p.z);
       line.rotation.y = road.along(z) + Math.PI / 2 + rng.range(-0.4, 0.4);
       line.userData.keep = true;
+      const rope = box(len + 14, 0.035, 0.035, toonE(0x3a3230, 0.05), 0, len * 0.125, 0); rope.userData.keep = true; line.add(rope);
       live.add(line);
     }
   }
@@ -270,8 +344,8 @@ export function buildRooftops(ctx: SetContext): Rooftops {
     const f = facadeMaterial({ wall: 0xd8c0a0, bays: 6, storeys: 6, lit: 0.4, glass: 'day', seed: 180 }, 0.9);
     const geo = new THREE.BoxGeometry(1, 1, 1); geo.translate(0, 0.5, 0);
     const roofG = new THREE.BoxGeometry(1, 1, 1); roofG.translate(0, 0.5, 0);
-    const n = 420;
-    const im = new THREE.InstancedMesh(geo, f, n), rf = new THREE.InstancedMesh(roofG, zincMat(), n);
+    const n = 420, extra = 90;
+    const im = new THREE.InstancedMesh(geo, f, n + extra), rf = new THREE.InstancedMesh(roofG, zinc, n + extra);
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), s = new THREE.Vector3();
     let i = 0;
     while (i < n) {
@@ -282,6 +356,17 @@ export function buildRooftops(ctx: SetContext): Rooftops {
       p.set(x, CITY_Y, z); s.set(w, h, dd); m.compose(p, q, s); im.setMatrixAt(i, m);
       p.set(x, CITY_Y + h, z); s.set(w * 0.9, 3, dd * 0.9); m.compose(p, q, s); rf.setMatrixAt(i, m);
       i++;
+    }
+    // nearer rows behind the Butte, where the city grid stops
+    const own = new Rng(888);
+    for (let k = 0, t = 0; k < extra; t++) {
+      const x = own.range(-260, 260), z = own.range(-960, -765);
+      if (t < 4000 && (Math.abs(x) < 105 || butteHeight(x, z) > CITY_Y + 0.3 || Math.abs(((x + 3 + 680) % 68) - 0) < 12 || Math.abs(((z + 604 + 750) % 75) - 0) < 12)) continue;
+      const h = STOREY * 6 + own.range(-3, 1);
+      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), own.pick([0, Math.PI / 2]));
+      p.set(x, CITY_Y, z); s.set(BAY * 5, h, BAY * 5); m.compose(p, q, s); im.setMatrixAt(n + k, m);
+      p.set(x, CITY_Y + h, z); s.set(BAY * 4.6, 3, BAY * 4.6); m.compose(p, q, s); rf.setMatrixAt(n + k, m);
+      k++;
     }
     im.instanceMatrix.needsUpdate = true; rf.instanceMatrix.needsUpdate = true;
     decor.add(im, rf);
@@ -326,7 +411,7 @@ export function buildRooftops(ctx: SetContext): Rooftops {
   optimize(arch);
   optimize(decor);
 
-  void css; void charToon;
+  void charToon;
   return {
     id: 'rooftops', group: g, show: [road.u(SETS.rooftops.z0 + 26), road.u(SETS.butte.z1 + 30)], occluders: [proxies, terrain], subjects: [],
     floor: (x, z) => {
@@ -336,7 +421,9 @@ export function buildRooftops(ctx: SetContext): Rooftops {
     dufayel: { pos: dufPos, yaw: dufYaw, easel: easelPos },
     gnomeSpot: { pos: gnomePerch, yaw: road.faceRoad(-640, -1) },
     clouds, basilica, tower,
-    update(_dt, t) {
+    update(_dt, t, ride) {
+      // the zinc's picture of the sunset fades with the light on the way down the steps
+      zinc.envMapIntensity = lerp(1.25, 0.2, smoothstep(-765, -822, ride.position.z));
       // the animals in the clouds drift and fidget
       const { bear, rabbit, duck } = clouds;
       // when the accordion plays they wave back: the bear lifts an arm, the rabbit's ears flap, the duck nods

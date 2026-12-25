@@ -53,6 +53,16 @@ const LOOKS: Record<string, Record<string, Look>> = {
     tub_tree: { wood: 0x3a6a4a, trim: 0x2e5a3c, earth: 0x3a2418, stem: 0x6a4a30, leaf: 0x4a8a3a },
     bucket_flowers: { metal: 0xa8b0b4, stem: 0x4a7a34, bloom: 0xe8405a },
   },
+  roofs: {
+    chimney_wall: { wall: 0xd8c4a0, brick: 0xa85a3c, cap: 0xe8dcc4, pot: 0xc06a40, metal: 0x6a7476 },
+    chimney_small: { brick: 0xa85a3c, cap: 0xe8dcc4, pot: 0xc06a40, metal: 0x6a7476 },
+    dormer: { zinc: 0x9aa6aa, frame: 0xf2e6cc, glass: 0xffc870, iron },
+    skylight: { zinc: 0x9aa6aa, glass: 0xffc870 },
+    roof_vents: { metal: 0x8a9496 },
+    aerial: { metal: 0x3a3c3e },
+    terrace: { wood: 0x9a6a44, iron, paint: 0x2f5a4a, pot: 0xb86a44, leaf: 0x4a7a3a, bloom: 0xd8323a },
+    car: { paint: 0xc8302a, glass: 0x2a3438, metal: 0xc8ccd0, dark: 0x1c1c1e },
+  },
   land: {
     ...Object.fromEntries(['boulder_a', 'boulder_b', 'boulder_c', 'slab_a', 'crag_a'].map((n) => [n, { rock: 0xa89a88 }])),
     ...Object.fromEntries(['saguaro_a', 'saguaro_b', 'saguaro_c', 'barrel_cactus'].map((n) => [n, { green: 0x4a8a5a, flower: 0xf8e8c0 }])),
