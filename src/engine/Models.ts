@@ -17,7 +17,7 @@ import { DetailField, type Part } from './Detail';
  */
 
 const FILES = import.meta.glob<string>('../models/*.kit', { query: '?url', import: 'default', eager: true });
-export type Kit = 'furniture' | 'home' | 'street' | 'land' | 'catbus' | 'totoro' | 'castle' | 'spirits' | 'robot' | 'haku' | 'howl' | 'aburaya';
+export type Kit = 'furniture' | 'cafe' | 'room' | 'home' | 'street' | 'roofs' | 'land' | 'catbus' | 'totoro' | 'castle' | 'spirits' | 'robot' | 'haku' | 'howl' | 'aburaya';
 
 /** the files store the vertex shade scaled by this, so that edges can be lighter than the plain colour (NEUTRAL in kit.py) */
 const NEUTRAL = 0.8;
@@ -75,7 +75,9 @@ function unpack(m: THREE.Mesh) {
 }
 
 /** What fills each slot. A slot that is not mentioned is left out. */
-export type Look = Record<string, THREE.ColorRepresentation | THREE.Material>;
+export type Look = Record<string, THREE.ColorRepresentation | THREE.Material | Painted>;
+/** A colour of a shared material (one with vertex colours): all the slots that name the same material are one draw call. */
+export interface Painted { color: THREE.ColorRepresentation; of: THREE.Material }
 
 export interface ModelOpts {
   /** start from this version: 1 leaves out the full model, for things that stay far away */
@@ -102,20 +104,25 @@ export function modelMaterial(o: ModelOpts = {}) {
 
 const cache = new Map<string, THREE.BufferGeometry>();
 
-/** The meshes that make up a model: one for all its plain colours, and one for every slot with a material. */
+/** The meshes that make up a model: one for all its plain colours, one for every shared material, and one for every slot with its own. */
 export function modelParts(name: string, look: Look, o: ModelOpts = {}): Part[] {
   const versions = library.get(name);
   if (!versions) { console.warn(`[models] no model "${name}": is its kit in WorldDef.models?`); return []; }
   const far = Math.min(o.far ?? 0, versions.length - 1);
   const slots = versions[far];
   const parts: Part[] = [];
-  const plain: Array<[string, THREE.Color]> = [];
+  // slots by the material their colours are painted on (the usual one for plain colours)
+  const painted = new Map<THREE.Material | null, Array<[string, THREE.Color]>>();
   for (const [slot, fill] of Object.entries(look)) {
     if (!slots.has(slot)) continue;
     if ((fill as THREE.Material).isMaterial) parts.push({ geometry: slots.get(slot)!, material: fill as THREE.Material });
-    else plain.push([slot, new THREE.Color(fill as THREE.ColorRepresentation)]);
+    else {
+      const { color, of } = (fill as Painted).of ? fill as Painted : { color: fill as THREE.ColorRepresentation, of: null };
+      if (!painted.has(of)) painted.set(of, []);
+      painted.get(of)!.push([slot, new THREE.Color(color)]);
+    }
   }
-  if (plain.length) {
+  for (const [of, plain] of painted) {
     const key = `${name}@${far}|${plain.map(([s, c]) => s + c.getHexString()).join()}`;
     let g = cache.get(key);
     if (!g) {
@@ -127,7 +134,7 @@ export function modelParts(name: string, look: Look, o: ModelOpts = {}): Part[] 
       g.computeBoundingSphere();
       cache.set(key, g);
     }
-    parts.unshift({ geometry: g, material: modelMaterial(o) });
+    parts.unshift({ geometry: g, material: of ?? modelMaterial(o) });
   }
   return parts;
 }

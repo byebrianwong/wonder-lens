@@ -8,6 +8,7 @@ import { applyLighting, emptyLightingState } from '../game/lighting';
 import { WORLDS } from '../worlds';
 import { captionIndexAtZ, makeCurve } from '../worlds/anderson/layout';
 import { loadModels } from '../engine/Models';
+import { loadBakes } from '../engine/Baked';
 import { setDetail } from '../engine/Detail';
 
 /*
@@ -32,7 +33,7 @@ const def = WORLDS.find((w) => w.id === (q.get('w') ?? 'anderson'))!;
 const rig = new CameraRig(+(q.get('fov') ?? def.fov), renderer.aspect);
 const audio = new AudioEngine();
 setDetail(+(q.get('detail') ?? (q.get('low') === '1' ? 0.6 : 1)));
-await loadModels(def.models ?? []);
+await Promise.all([loadModels(def.models ?? []), q.get('bakes') === '0' ? null : loadBakes(def.bakes)]);
 const t0 = performance.now();
 let focusCaption = q.has('beat') ? +q.get('beat')! : undefined;
 if (def.id === 'anderson' && focusCaption === undefined && q.get('all') !== '1') {

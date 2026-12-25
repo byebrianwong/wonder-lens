@@ -23,6 +23,19 @@ const LOOKS: Record<string, Record<string, Look>> = {
     coat_stand: { wood },
     globe_lamp: { metal: brass, globe: 0xfff0c8 },
   },
+  cafe: {
+    coffee_machine: { body: 0x8a1c18, metal: 0xc8c4bc, trim: brass, dark: 0x1c1a18, wood, china: 0xf4efe4 },
+    counter_case: { wood: 0x6a3420, trim: 0x8a4a2c, top: 0xe0d6c4, metal: brass, china: 0xf4efe4, crust: 0xc8843a, fruit: 0xb01828 },
+    cafe_window: { wood, trim: 0x9a6232 },
+    beam: { wood, metal: brass },
+  },
+  room: {
+    bookcase: { wood: 0x6a3c24, back: 0x4a2a18, trim: 0x86502e, book1: 0x7a2420, book2: 0x2f5a44, book3: 0xb88a48, book4: 0x34466a, gilt: brass, jar: 0x3a7a80 },
+    tv_set: { wood: 0x6a3c24, panel: 0x86502e, metal: 0xc8c4bc, dark: 0x1c1a18 },
+    quilt: { cloth: 0xb83028, sheet: 0xf4ead8 },
+    window_leaf: { paint: 0xf4ead8, metal: brass },
+    curtain_pole: { metal: brass },
+  },
   home: {
     wardrobe: { wood: 0x7a4428, trim: 0x945832, panel: 0x86502e, metal: brass },
     dresser: { wood: 0x7a4428, panel: 0x945832, top: 0x5e3420, metal: brass, glass: 0xc8d0cc },
@@ -45,6 +58,16 @@ const LOOKS: Record<string, Record<string, Look>> = {
     trolley: { wood: 0x8a6238, iron: 0x2a3a34, metal: brass, leather: 0x8a4a24, cloth: 0x7a2a2a, leather2: 0xb8864a, trim: 0x5a3018 },
     tub_tree: { wood: 0x3a6a4a, trim: 0x2e5a3c, earth: 0x3a2418, stem: 0x6a4a30, leaf: 0x4a8a3a },
     bucket_flowers: { metal: 0xa8b0b4, stem: 0x4a7a34, bloom: 0xe8405a },
+  },
+  roofs: {
+    chimney_wall: { wall: 0xd8c4a0, brick: 0xa85a3c, cap: 0xe8dcc4, pot: 0xc06a40, metal: 0x6a7476 },
+    chimney_small: { brick: 0xa85a3c, cap: 0xe8dcc4, pot: 0xc06a40, metal: 0x6a7476 },
+    dormer: { zinc: 0x9aa6aa, frame: 0xf2e6cc, glass: 0xffc870, iron },
+    skylight: { zinc: 0x9aa6aa, glass: 0xffc870 },
+    roof_vents: { metal: 0x8a9496 },
+    aerial: { metal: 0x3a3c3e },
+    terrace: { wood: 0x9a6a44, iron, paint: 0x2f5a4a, pot: 0xb86a44, leaf: 0x4a7a3a, bloom: 0xd8323a },
+    car: { paint: 0xc8302a, glass: 0x2a3438, metal: 0xc8ccd0, dark: 0x1c1c1e },
   },
   land: {
     ...Object.fromEntries(['boulder_a', 'boulder_b', 'boulder_c', 'slab_a', 'crag_a'].map((n) => [n, { rock: 0xa89a88 }])),

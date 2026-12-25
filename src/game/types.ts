@@ -179,6 +179,8 @@ export interface WorldDef {
   cover?: { src: string; focus: string };
   /** Blender model kits the world uses (src/engine/Models.ts); load them before calling `build` */
   models?: readonly Kit[];
+  /** rooms with light baked in Blender (src/engine/Baked.ts); load them before calling `build` */
+  bakes?: readonly string[];
   build(ctx: WorldContext): BuiltWorld;
 }
 

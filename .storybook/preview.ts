@@ -1,6 +1,7 @@
 import '../src/style.css';
 import type { Preview } from '@storybook/html-vite';
 import { loadModels } from '../src/engine/Models';
+import { loadBakes } from '../src/engine/Baked';
 
 /**
  * Stories must draw the same picture on every run, but some game code calls Math.random
@@ -24,7 +25,7 @@ const preview: Preview = {
     backgrounds: { disable: true },
   },
   // worlds and props are built in one go, so the Blender models are fetched before any story
-  loaders: [async () => { await loadModels(); return {}; }],
+  loaders: [async () => { await Promise.all([loadModels(), loadBakes(['cafe', 'bedroom'])]); return {}; }],
   beforeEach() {
     Math.random = seededRandom(20260927);
   },

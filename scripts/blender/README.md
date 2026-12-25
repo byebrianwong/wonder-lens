@@ -7,6 +7,9 @@ and land pieces are generic; none copies a film's prop.
 | Kit | What is in it | Used by |
 | --- | --- | --- |
 | `furniture` | bistro chair and table, bar stool, bench, bar front, bottle shelves, cup, wine, palm, coat stand, globe lamp | Amélie |
+| `cafe` | coffee machine, display counter, shop window, ceiling beam | Amélie |
+| `roofs` | chimney wall and stack, dormer, roof window, vents, aerial, roof terrace, parked car | Amélie |
+| `room` | bookcase, television set, quilt, window leaf, curtain pole | Amélie |
 | `home` | wardrobe, dresser, nightstand, iron bed, armchair, sofa, radiator, vase, table lamp, skirting, cornice | Amélie, Zubrowka |
 | `street` | lamp post, bollard, park bench, crate, barrel, luggage, porter's trolley, tub tree, flower bucket | Amélie |
 | `catbus` | the Catbus in pieces: body, head, two rows of teeth, whiskers, ear, eye, leg, tail, mouse, sign | Catbus to Anywhere |
@@ -19,7 +22,7 @@ and land pieces are generic; none copies a film's prop.
 | `aburaya` | the bathhouse: tiled roofs, timber and balconies, the entrance porch, a stone lantern, tubs | Catbus to Anywhere |
 | `land` | boulders with and without snow, slab, crag, saguaros, barrel cactus, log | Zubrowka |
 
-The first three kits and `land` are 155 to 220 KB to download, `castle` and `totoro` 320 to 380 KB, `catbus` about 590 KB, `spirits`, `robot` and `haku` 110 to 125 KB, `howl` about 330 KB and `aburaya` about 400 KB, and a world only loads the kits it names.
+The Amélie and Zubrowka kits are 95 to 220 KB to download, `castle` and `totoro` 320 to 380 KB, `catbus` about 590 KB, `spirits`, `robot` and `haku` 110 to 125 KB, `howl` about 330 KB and `aburaya` about 400 KB, and a world only loads the kits it names.
 
 ## Building
 
